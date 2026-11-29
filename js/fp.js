@@ -231,7 +231,7 @@ export function createFirstPerson(front, dims) {
         x.strokeStyle = '#2f363e';
         line([-side * LAD, y, 0], [-side * LAD, y, z0], 0.05);
         const sw = Math.abs(qsb[0] - qsa[0]);
-        stub(x, { cx: qs[0], cy: qs[1], w: sw, h: sw * 0.34, side: -side, i });
+        stub(x, { cx: qs[0], cy: qs[1], w: sw, h: sw * 0.34, side: -side, i, now });
       }
       // the clamp from the pole out to the bar's outer end
       x.strokeStyle = rusty ? '#5a2a12' : '#2f363e';

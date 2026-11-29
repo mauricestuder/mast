@@ -197,12 +197,6 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     g.fillStyle = '#a8e6ff'; g.fillRect(0, 0, w, h);
     for (let i = 0; i < 80; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + rnd(i) * 0.6})`; g.beginPath(); g.arc(rnd(i + 1) * w, rnd(i + 2) * h * 0.6, 1 + rnd(i + 3) * 3, 0, 7); g.fill(); }
   });
-  const hazardTex = canvasTex(64, 32, (g, w, h) => {
-    g.fillStyle = '#e01818'; g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#ffffff'; g.lineWidth = 7;
-    for (let s = -h; s < w + h; s += 16) { g.beginPath(); g.moveTo(s, h); g.lineTo(s + h, 0); g.stroke(); }
-  });
-  hazardTex.repeat.set(2, 1);
   function holdMats() {
     return {
       steel: new THREE.MeshStandardMaterial({ color: 0xe8eef4, metalness: 0.35, roughness: 0.25, transparent: true }),
@@ -211,8 +205,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       tape: new THREE.MeshStandardMaterial({ color: 0xffffff, map: tapeTex, emissive: 0x2ee07f, emissiveIntensity: 0.5, roughness: 0.7, transparent: true }),
       dark: new THREE.MeshStandardMaterial({ color: 0x58626e, metalness: 0.3, roughness: 0.5, transparent: true }),
       icicle: new THREE.MeshStandardMaterial({ color: 0xe6fbff, roughness: 0.05, emissive: 0x4aa8dc, emissiveIntensity: 0.25, transparent: true, opacity: 0.9 }),
-      raw: new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xff7a20, emissiveIntensity: 0.9, metalness: 0.4, roughness: 0.4, transparent: true }),
-      broken: new THREE.MeshStandardMaterial({ color: 0xffffff, map: hazardTex, emissive: 0x500000, emissiveIntensity: 0.6, metalness: 0.1, roughness: 0.6, transparent: true }),
+      raw: new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xff8a20, emissiveIntensity: 1.6, metalness: 0.2, roughness: 0.4, transparent: true }),
+      broken: new THREE.MeshStandardMaterial({ color: 0x3a3d44, emissive: 0x3a1000, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.5, transparent: true }),
     };
   }
   const HL = 2 * (LADm - HXm), HR = 8 / RUNG, HZ = 0.32; // bar length in metres (pole inward), thickness in pixels

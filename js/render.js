@@ -11,9 +11,9 @@ export const RUNG = 58;   // pixels per metre (one hold per metre)
 const PX = RUNG / 45;     // the mast is modelled in metres (models/mast.glb), so its sizes on screen grow with RUNG
 const OFF = 2;            // hold i sits at i + OFF metres, so you start on the ladder
 const HW = 170 * PX;      // half width of the mast
-const LAD = 74 * PX;      // the two poles (no ladder: nothing to grab in the middle)
+const LAD = 64 * PX;      // the two poles (no ladder: nothing to grab in the middle)
 const lerp = (a, b, t) => a + (b - a) * t;
-const HOLDX = 52 * PX;    // centre of a bar; bars stick inward from the poles
+const HOLDX = 42 * PX;    // centre of a bar; bars stick inward from the poles
 const BARW = 44 * PX;     // bar length: from the pole (LAD) inward to LAD - BARW
 const FOOTX = LAD - 30 * PX; // feet against the inside of the poles (the 2D legs are short)
 
@@ -307,7 +307,7 @@ export function createRenderer(canvas, hooks = {}) {
       const next = k === 1 && run.mode === 'climb';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      stub(x, { cx: cx - side * HOLDX, cy: y, w: BARW, h: 16, side: -side, i });
+      stub(x, { cx: cx - side * HOLDX, cy: y, w: BARW, h: 16, side: -side, i, now });
       poleClamp(x, { px: cx - side * LAD, cy: y, h: 16 });
       grip(x, { cx: hx, cy: y, w: BARW, h: 16, side, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
       poleClamp(x, { px: cx + side * LAD, cy: y, h: 16 });

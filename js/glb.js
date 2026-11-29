@@ -57,6 +57,9 @@ export async function loadGLB(THREE, url) {
     });
     const bt = pbr.baseColorTexture;
     if (bt) { mat.map = textures[bt.index].clone(); mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.needsUpdate = true; }
+    if (m.alphaMode === 'MASK') mat.alphaTest = m.alphaCutoff ?? 0.5;          // hair cards, eyelashes
+    else if (m.alphaMode === 'BLEND') { mat.transparent = true; mat.alphaTest = 0.2; mat.opacity = c[3] ?? 1; } // keeps depth: no sorting artefacts in hair
+    if (m.doubleSided) mat.side = THREE.DoubleSide;
     const nt = m.normalTexture;
     if (nt) { // no tangents in the file: Three derives them per pixel, which needs the green channel flipped
       mat.normalMap = textures[nt.index].clone(); mat.normalMap.colorSpace = THREE.NoColorSpace; mat.normalMap.needsUpdate = true;

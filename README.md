@@ -46,12 +46,13 @@ checks that the tower can be climbed and that every event can kill you.
   textures in `models/textures/` times per-vertex weathering colours (rust run-off, grime, faded
   bands). Equipment stays behind the front face so it never hides the climber. After exporting
   from Blender (vertex colours: "Material", images: JPEG), run `python3 tools/slim_glb.py models/mast.glb`.
-- The 3D climber is `models/climber.glb` (the "Climber" scene in `models/mast.blend`): one skinned body
-  with a 17-bone skeleton plus gear, built at human scale (textures in `models/textures/climber_*`).
-  `render.js` records the 2D climber's joints (`pose3d`); `side3d.js` scales the model so its torso
-  matches, places the torso from hips to neck and reaches hands and feet with fixed-length arms and
-  legs (two-bone solver), so every 2D animation drives it. If it can't load, the stick figure is used.
-  Don't run `slim_glb.py` on it.
+- The 3D climber is `models/climber.glb` (the "Human" scene in `models/mast.blend`): a human made with
+  MPFB (MakeHuman for Blender; body, skin, eyes, hair, clothes and boots from the CC0 MakeHuman system
+  assets) on its "game_engine" skeleton, plus a helmet, harness and backpack. `render.js` records the 2D
+  climber's joints (`pose3d`); `side3d.js` scales the model so its torso matches, places the torso from
+  hips to neck and reaches hands and feet with fixed-length arms and legs (two-bone solver); fingers,
+  toes and collarbones follow their parent bones. At the summit he turns to face the camera. If the model
+  can't load, the stick figure is used. Don't run `slim_glb.py` on it (it would drop the skin data).
   The climber is drawn in a second pass (layer 1) on top of the world, so the ground never hides it.
 - The sandy ground is `models/ground.glb` (the "Ground" scene: terrain, tyre tracks, rocks, scrub, junk;
   texture `models/textures/ground_sand.png`). Run `slim_glb.py` on it after exporting. If it can't load,

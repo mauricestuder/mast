@@ -258,12 +258,14 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     m.material = matFor(color); m.visible = true; m.rotation.set(0, 0, 0);
     return m;
   }
-  // the modelled climber (models/climber.glb): one skinned body with a skeleton, built at human scale.
-  // Each frame the bones are placed from the joints the 2D code records (see pose3d in render.js):
-  // the torso rigidly from hips to neck, then fixed-length arms and legs reach the hands and feet
-  // with a two-bone solver, bending towards the elbow and knee the 2D pose suggests.
+  // the modelled climber (models/climber.glb): an MPFB human (MakeHuman, CC0) with a game-engine skeleton,
+  // built at human scale and facing +z. Each frame the bones are placed from the joints the 2D code records
+  // (see pose3d in render.js): the torso rigidly from hips to neck, then fixed-length arms and legs reach the
+  // hands and feet with a two-bone solver; every other bone (fingers, collarbones, toes) follows its parent.
   // Until it loads, or if it can't, the stick figure below is used.
   let hero = null;
+  const TORSO = ['Root', 'pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01'];
+  const PALM = { l: [-0.7719, -0.5287, -0.353], r: [0.7719, -0.5287, -0.353] }; // palm normals in the rest pose
   loadGLB(THREE, new URL('../models/climber.glb', import.meta.url)).then((model) => {
     let skel = null;
     model.traverse((o) => {
@@ -271,39 +273,44 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       if (o.isSkinnedMesh) { o.frustumCulled = false; skel = o.skeleton; }
     });
     if (!skel) throw new Error('climber.glb has no skin');
-    const B = {}, rest = {}, head = {};
+    const B = {}, rest = {}, restInv = {}, head = {};
     skel.bones.forEach((bn, i) => {
       bn.matrixAutoUpdate = false; bn.matrixWorldAutoUpdate = false;
       B[bn.name] = bn;
       rest[bn.name] = skel.boneInverses[i].clone().invert();      // bone's world matrix in the bind pose
+      restInv[bn.name] = skel.boneInverses[i];
       head[bn.name] = new THREE.Vector3().setFromMatrixPosition(rest[bn.name]);
     });
-    const S = (78 / RUNG) / head.neck.distanceTo(head.hips);       // scale so the torso matches the 2D one
+    // parents before children, so followers can copy their parent's new matrix
+    const depth = (bn) => (bn.parent && B[bn.parent.name] ? 1 + depth(bn.parent) : 0);
+    const order = skel.bones.slice().sort((x, y) => depth(x) - depth(y)).map((bn) => bn.name);
+    const S = (78 / RUNG) / head.neck_01.distanceTo(head.pelvis);   // scale so the torso matches the 2D one
     const len = (a, b) => head[a].distanceTo(head[b]) * S;
-    hero = { model, B, rest, head, S,
-      arm: { U: len('upperarm.L', 'forearm.L'), F: len('forearm.L', 'hand.L') },
-      leg: { U: len('thigh.L', 'shin.L'), F: len('shin.L', 'foot.L') } };
+    hero = { model, B, rest, restInv, head, S, order,
+      arm: { U: len('upperarm_l', 'lowerarm_l'), F: len('lowerarm_l', 'hand_l') },
+      leg: { U: len('thigh_l', 'calf_l'), F: len('calf_l', 'foot_l') },
+      palm: { l: new THREE.Vector3(...PALM.l), r: new THREE.Vector3(...PALM.r) } };
     model.visible = false;
     scene.add(model);
   }).catch((err) => { hero = null; console.warn('climber.glb not loaded, using the stick figure:', err); });
 
-  const BACK = new THREE.Vector3(0, 0, 1);
   const bx = new THREE.Vector3(), bz = new THREE.Vector3(), b0 = new THREE.Matrix4(), b1 = new THREE.Matrix4();
   const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
-  function basis(m, dir) {          // columns: side, dir, back (back kept as close to +z as possible)
+  function basis(m, dir, back) {    // columns: side, dir, back (back kept as close to the hint as possible)
     const y = dir.clone().normalize();
-    bx.crossVectors(y, BACK); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize();
+    bx.crossVectors(y, back); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize();
     bz.crossVectors(bx, y);
     return m.makeBasis(bx, y, bz);
   }
-  /** rotation taking rest direction d0 to d1, keeping the climber's back towards the camera */
-  function turn(d0, d1) { basis(b0, d0); basis(b1, d1); return new THREE.Matrix4().multiplyMatrices(b1, b0.transpose()); }
+  /** rotation taking rest direction d0 (with the body's back along back0) to d1 (back along back1) */
+  function turn(d0, d1, back0, back1) { basis(b0, d0, back0); basis(b1, d1, back1); return new THREE.Matrix4().multiplyMatrices(b1, b0.transpose()); }
   /** world matrix of a bone moved so its rest point p0 lands on p1, rotated by q and scaled by S */
   function boneAt(name, p0, p1, q) {
-    const { S, rest } = hero;
-    const m = new THREE.Matrix4().makeTranslation(p1.x, p1.y, p1.z).multiply(new THREE.Matrix4().makeScale(S, S, S)).multiply(q)
-      .multiply(new THREE.Matrix4().makeTranslation(-p0.x, -p0.y, -p0.z)).multiply(rest[name]);
-    hero.B[name].matrixWorld.copy(m);
+    const { S, rest, B } = hero;
+    if (!B[name]) return;
+    B[name].matrixWorld.copy(new THREE.Matrix4().makeTranslation(p1.x, p1.y, p1.z).multiply(new THREE.Matrix4().makeScale(S, S, S)).multiply(q)
+      .multiply(new THREE.Matrix4().makeTranslation(-p0.x, -p0.y, -p0.z)).multiply(rest[name]));
+    B[name].userData.set = true;
   }
   /** two-bone reach from root R towards target T with lengths U, F; hint says which way the joint bends */
   function reach(Rp, T, U, F, hint) {
@@ -315,36 +322,70 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     m.normalize();
     return { J: Rp.clone().addScaledVector(n, a).addScaledVector(m, h), E: Rp.clone().addScaledVector(n, d) };
   }
-  const tilt = new THREE.Matrix4().makeRotationX(0.3); // head looks up towards the next hold
+  const REST_BACK = new THREE.Vector3(0, 0, -1);   // the model faces +z
+  const tilt = new THREE.Matrix4().makeRotationX(-0.3); // head looks up towards the next hold
   function setHero(ps) {
     hero.model.visible = !!ps;
     if (!ps) return;
-    const { head: h, S, arm, leg } = hero;
+    const { head: h, S, arm, leg, B } = hero;
+    for (const n in B) B[n].userData.set = false;
+    // on the ladder (and falling) we see his back; at the top he turns round and we see his face
+    const face = !!ps.face, BACK = new THREE.Vector3(0, 0, face ? -1 : 1);
     const P1 = V(ps.pelvis), N1 = V(ps.neck);
-    const Qt = turn(h.neck.clone().sub(h.hips), N1.clone().sub(P1));
+    const Qt = turn(h.neck_01.clone().sub(h.pelvis), N1.clone().sub(P1), REST_BACK, BACK);
     const Mt = new THREE.Matrix4().makeTranslation(P1.x, P1.y, P1.z).multiply(new THREE.Matrix4().makeScale(S, S, S)).multiply(Qt)
-      .multiply(new THREE.Matrix4().makeTranslation(-h.hips.x, -h.hips.y, -h.hips.z));
+      .multiply(new THREE.Matrix4().makeTranslation(-h.pelvis.x, -h.pelvis.y, -h.pelvis.z));
     const W = (p) => p.clone().applyMatrix4(Mt);
-    for (const n of ['hips', 'spine', 'chest', 'neck']) boneAt(n, h.hips, P1, Qt);
-    boneAt('head', h.head, W(h.head), Qt.clone().multiply(tilt));
-    // which leg is which: the 2D pose numbers them A/B, the model has L (towards -x) and R
-    const legs = ps.hipA[0] < ps.hipB[0] ? { L: 'A', R: 'B' } : { L: 'B', R: 'A' };
-    const drop = ps.ladder ? 1.2 : 0;   // the 2D legs are short: reach the rungs further down
-    for (const s of ['L', 'R']) {
-      const Sw = W(h['upperarm.' + s]), H = V(ps['h' + s]);
+    for (const n of TORSO) boneAt(n, h.pelvis, P1, Qt);
+    boneAt('head', h.head, W(h.head), face ? Qt : Qt.clone().multiply(tilt));
+    // the 2D pose's L is screen-left: his left side when we see his back, his right side when he faces us
+    const side = face ? { L: 'r', R: 'l' } : { L: 'l', R: 'r' };
+    const legL = ps.hipA[0] < ps.hipB[0] ? 'A' : 'B', legs = { L: legL, R: legL === 'A' ? 'B' : 'A' };
+    const drop = ps.ladder ? 1.0 : 0;   // the 2D legs are short: reach the rungs further down
+    const tower = new THREE.Vector3(0, 0, -1);
+    for (const scr of ['L', 'R']) {
+      const s = side[scr];
+      // arm: lift the shoulder (collarbone) when the hold is a stretch
+      const C0 = h['clavicle_' + s], Ua = h['upperarm_' + s], Cw = W(C0);
+      let Sw = W(Ua);
+      const H = V(ps['h' + scr]);
       const wristT = H.clone().addScaledVector(H.clone().sub(Sw).normalize(), -0.07 * S);
-      const a = reach(Sw, wristT, arm.U, arm.F, V(ps['el' + s]));
-      const Qu = turn(h['forearm.' + s].clone().sub(h['upperarm.' + s]), a.J.clone().sub(Sw));
-      const Qf = turn(h['hand.' + s].clone().sub(h['forearm.' + s]), a.E.clone().sub(a.J));
-      boneAt('upperarm.' + s, h['upperarm.' + s], Sw, Qu);
-      boneAt('forearm.' + s, h['forearm.' + s], a.J, Qf);
-      boneAt('hand.' + s, h['hand.' + s], a.E, Qf);
-      const k = legs[s], Hw = W(h['thigh.' + s]);
+      const over = Sw.distanceTo(wristT) - (arm.U + arm.F) * 0.98;
+      if (over > 0) {
+        const cl = C0.distanceTo(Ua) * S;
+        const tip = Sw.clone().addScaledVector(wristT.clone().sub(Sw).normalize(), Math.min(over, 0.12 * S));
+        Sw = Cw.clone().addScaledVector(tip.sub(Cw).normalize(), cl);
+        boneAt('clavicle_' + s, C0, Cw, turn(Ua.clone().sub(C0), Sw.clone().sub(Cw), REST_BACK, BACK));
+      }
+      const a = reach(Sw, wristT, arm.U, arm.F, V(ps['el' + scr]));
+      const Qu = turn(h['lowerarm_' + s].clone().sub(Ua), a.J.clone().sub(Sw), REST_BACK, BACK);
+      let Qf = turn(h['hand_' + s].clone().sub(h['lowerarm_' + s]), a.E.clone().sub(a.J), REST_BACK, BACK);
+      if (ps.ladder) {   // twist the forearm so the palm faces the ladder
+        const f = a.E.clone().sub(a.J).normalize();
+        const pnow = hero.palm[s].clone().transformDirection(Qf); pnow.addScaledVector(f, -pnow.dot(f));
+        const want = tower.clone().addScaledVector(f, -tower.dot(f));
+        if (pnow.lengthSq() > 1e-6 && want.lengthSq() > 1e-6) {
+          const ang = Math.atan2(f.dot(pnow.clone().cross(want)), pnow.dot(want));
+          Qf = new THREE.Matrix4().makeRotationAxis(f, ang).multiply(Qf);
+        }
+      }
+      boneAt('upperarm_' + s, Ua, Sw, Qu);
+      boneAt('lowerarm_' + s, h['lowerarm_' + s], a.J, Qf);
+      boneAt('hand_' + s, h['hand_' + s], a.E, Qf);
+      // leg
+      const k = legs[scr], Hw = W(h['thigh_' + s]);
       const F = V(ps['foot' + k]); F.y -= drop;
       const l = reach(Hw, F, leg.U, leg.F, V(ps['knee' + k]));
-      boneAt('thigh.' + s, h['thigh.' + s], Hw, turn(h['shin.' + s].clone().sub(h['thigh.' + s]), l.J.clone().sub(Hw)));
-      boneAt('shin.' + s, h['shin.' + s], l.J, turn(h['foot.' + s].clone().sub(h['shin.' + s]), l.E.clone().sub(l.J)));
-      boneAt('foot.' + s, h['foot.' + s], l.E, Qt);   // boots stay level with the body
+      boneAt('thigh_' + s, h['thigh_' + s], Hw, turn(h['calf_' + s].clone().sub(h['thigh_' + s]), l.J.clone().sub(Hw), REST_BACK, BACK));
+      boneAt('calf_' + s, h['calf_' + s], l.J, turn(h['foot_' + s].clone().sub(h['calf_' + s]), l.E.clone().sub(l.J), REST_BACK, BACK));
+      boneAt('foot_' + s, h['foot_' + s], l.E, Qt);   // boots stay level with the body
+    }
+    // everything else (fingers, toes, untouched collarbones) keeps its rest offset from its parent
+    for (const n of hero.order) {
+      const bn = B[n];
+      if (bn.userData.set || !bn.parent || !B[bn.parent.name]) continue;
+      const pn = bn.parent.name;
+      bn.matrixWorld.multiplyMatrices(B[pn].matrixWorld, hero.restInv[pn]).multiply(hero.rest[n]);
     }
   }
 

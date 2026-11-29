@@ -377,14 +377,14 @@ export function createRenderer(canvas, hooks = {}) {
     hipA: 0.8, hipB: 0.8, kneeA: 0.3, kneeB: 0.3, footA: 0.36, footB: 0.36 };
   const Z_FREE = { neck: 0.5, pelvis: 0.5, shL: 0.5, shR: 0.5, elL: 0.6, elR: 0.6, hL: 0.55, hR: 0.55,
     hipA: 0.5, hipB: 0.5, kneeA: 0.4, kneeB: 0.4, footA: 0.5, footB: 0.5 };
-  function pose3d(sh, hip, hl, hr, fA, fB, kA, kB, z) {
+  function pose3d(sh, hip, hl, hr, fA, fB, kA, kB, z, extra = {}) {
     if (!x.pose) return;
     const sL = [-22, sh + 6], sR = [22, sh + 6], pA = [fA[0] < fB[0] ? -10 : 10, hip], pB = [-pA[0], hip];
     x.pose({ neck: [0, sh], pelvis: [0, hip],
       shL: sL, elL: joint(sL[0], sL[1], hl[0], hl[1], 14), hL: hl,
       shR: sR, elR: joint(sR[0], sR[1], hr[0], hr[1], -14), hR: hr,
       hipA: pA, kneeA: joint(pA[0], pA[1], fA[0], fA[1], kA), footA: fA,
-      hipB: pB, kneeB: joint(pB[0], pB[1], fB[0], fB[1], kB), footB: fB }, z, { ladder: z === Z_LADDER });
+      hipB: pB, kneeB: joint(pB[0], pB[1], fB[0], fB[1], kB), footB: fB }, z, { ladder: z === Z_LADDER, ...extra });
   }
 
   function climber(run, now) {
@@ -503,7 +503,7 @@ export function createRenderer(canvas, hooks = {}) {
     for (const h of [hl, hr]) { x.beginPath(); x.arc(h[0], h[1], 7, 0, 7); x.fill(); }
     x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
     x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
-    pose3d(sh, hip, hl, hr, legs[0], legs[1], legs[0][2], legs[1][2], Z_FREE);
+    pose3d(sh, hip, hl, hr, legs[0], legs[1], legs[0][2], legs[1][2], Z_FREE, { face: true }); // at the top he turns to us
     x.restore();
     x = X0;
   }

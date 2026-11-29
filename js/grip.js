@@ -140,3 +140,46 @@ export function grip(x, { cx, cy, w, h, side, arm = 0, kind = 'steel', next = fa
   }
   x.restore();
 }
+
+/**
+ * The bar you must NOT grab: snapped off, only the bracket and a bent, jagged stump are left.
+ * Same arguments as grip() so it sits exactly where the bar would be.
+ */
+export function stub(x, { cx, cy, w, h, side, arm = 0, i = 0 }) {
+  const inner = cx - side * w / 2, r = h / 2;
+  x.save();
+  if (arm > 0) {
+    const railX = inner - side * arm;
+    x.fillStyle = '#2f363e';
+    x.fillRect(Math.min(railX, inner), cy - h * 0.22, Math.abs(arm), h * 0.44);
+    const pw = h * 0.7, ph = h * 1.5;
+    x.fillStyle = '#4c5661';
+    x.beginPath(); x.roundRect(railX - pw / 2, cy - ph / 2, pw, ph, h * 0.15); x.fill();
+  }
+  // the stump: about a third of the bar, bent down where it snapped
+  const len = w * (0.3 + rnd(i, 40) * 0.08);
+  x.translate(inner, cy);
+  x.scale(side, 1);              // draw pointing outwards to +x
+  x.rotate(0.28 + rnd(i, 41) * 0.12);
+  const g = x.createLinearGradient(0, -r, 0, r);
+  g.addColorStop(0, '#9aa4ae'); g.addColorStop(0.5, '#5d6772'); g.addColorStop(1, '#2b3138');
+  x.fillStyle = g;
+  x.beginPath();
+  x.moveTo(0, -r);
+  x.lineTo(len, -r);
+  // jagged broken end
+  x.lineTo(len - h * 0.25, -r * 0.35);
+  x.lineTo(len + h * 0.1, r * 0.1);
+  x.lineTo(len - h * 0.3, r * 0.55);
+  x.lineTo(len - h * 0.05, r);
+  x.lineTo(0, r);
+  x.closePath(); x.fill();
+  x.strokeStyle = 'rgba(10,14,20,.6)'; x.lineWidth = Math.max(1, h * 0.08); x.stroke();
+  // bright raw metal at the break
+  x.strokeStyle = '#ffb070'; x.lineWidth = Math.max(1, h * 0.1);
+  x.beginPath(); x.moveTo(len - h * 0.25, -r * 0.35); x.lineTo(len + h * 0.1, r * 0.1); x.lineTo(len - h * 0.3, r * 0.55); x.stroke();
+  // collar at the mount
+  x.fillStyle = '#3c444d';
+  x.beginPath(); x.roundRect(h * 0.1, -r * 1.2, h * 0.36, h * 1.2, h * 0.1); x.fill();
+  x.restore();
+}

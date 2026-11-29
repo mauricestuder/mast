@@ -203,6 +203,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       tape: new THREE.MeshStandardMaterial({ color: 0xffffff, map: tapeTex, emissive: 0x2ee07f, emissiveIntensity: 0.5, roughness: 0.7, transparent: true }),
       dark: new THREE.MeshStandardMaterial({ color: 0x58626e, metalness: 0.3, roughness: 0.5, transparent: true }),
       icicle: new THREE.MeshStandardMaterial({ color: 0xe6fbff, roughness: 0.05, emissive: 0x4aa8dc, emissiveIntensity: 0.25, transparent: true, opacity: 0.9 }),
+      raw: new THREE.MeshStandardMaterial({ color: 0xffa060, emissive: 0x803010, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.4, transparent: true }),
     };
   }
   const HL = HXm / 2, HR = 8 / RUNG, HZ = 0.32; // length in metres (fits the modelled ladder), thickness in pixels
@@ -215,9 +216,16 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     const posts = [-1, 1].map((e) => { const p = new THREE.Mesh(box, mats.dark); p.scale.set(0.1, 0.1, HZ - LZ); p.position.set(e * (HL / 2 - 0.12), 0, -(HZ - LZ) / 2); return p; });
     const arm = new THREE.Mesh(box, mats.dark);
     const icicles = [0, 1, 2, 3].map((k) => { const c = new THREE.Mesh(cone, mats.icicle); c.position.x = (k - 1.5) * HL * 0.22; return c; });
-    g.add(tube, tape, arm, ...collars, ...posts, ...icicles);
+    // the snapped-off bar on the side you must not grab: a short bent stump with a raw, jagged end
+    const stump = new THREE.Group();
+    const stTube = new THREE.Mesh(cylX, mats.dark); stTube.scale.set(HL * 0.42, HR, HR); stTube.position.x = HL * 0.21;
+    const jag = new THREE.Mesh(cone, mats.raw); jag.rotation.z = Math.PI / 2; jag.scale.set(HR * 0.95, HR * 1.6, HR * 0.95); jag.position.x = HL * 0.42 + HR * 0.6;
+    const stCollar = new THREE.Mesh(cylX, mats.dark); stCollar.scale.set(0.12, HR * 1.25, HR * 1.25); stCollar.position.x = 0.08;
+    const stPost = new THREE.Mesh(box, mats.dark); stPost.scale.set(0.1, 0.1, HZ - LZ); stPost.position.set(0.08, 0, -(HZ - LZ) / 2);
+    stump.add(stTube, jag, stCollar, stPost);
+    g.add(tube, tape, arm, ...collars, ...posts, ...icicles, stump);
     scene.add(g);
-    return { g, mats, tube, tape, arm, icicles };
+    return { g, mats, tube, tape, arm, collars, posts, icicles, stump };
   }
   function setHolds(list, now) {
     while (holdPool.length < list.length) holdPool.push(makeHold());
@@ -233,7 +241,16 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       // arm from the rail to the inner end of the grip
       const inner = d.X - side * HL / 2, ax = side * LADm;
       h.arm.scale.set(Math.abs(inner - ax) + 0.1, 0.12, 0.12); h.arm.position.set((inner + ax) / 2 - d.X, 0, -(HZ - LZ) / 2);
-      h.icicles.forEach((c, k) => { c.visible = d.kind === 'ice'; const len = 0.25 + rnd(d.i * 4 + k) * 0.25; c.scale.set(0.06, len, 0.06); c.position.y = -HR - len / 2 + 0.03; });
+      const br = !!d.broken;
+      h.tube.visible = !br; h.collars.forEach((c) => (c.visible = !br)); h.posts.forEach((p) => (p.visible = !br));
+      h.stump.visible = br;
+      if (br) {
+        h.tape.visible = false;
+        h.stump.position.x = -side * HL / 2;             // starts at the inner end of where the bar was
+        h.stump.scale.x = side;                           // points outwards
+        h.stump.rotation.z = -side * (0.3 + rnd(d.i * 7) * 0.15); // bent down where it snapped
+      }
+      h.icicles.forEach((c, k) => { c.visible = !br && d.kind === 'ice'; const len = 0.25 + rnd(d.i * 4 + k) * 0.25; c.scale.set(0.06, len, 0.06); c.position.y = -HR - len / 2 + 0.03; });
       for (const m of Object.values(h.mats)) m.opacity = d.alpha * (m === h.mats.icicle ? 0.9 : 1);
     });
   }

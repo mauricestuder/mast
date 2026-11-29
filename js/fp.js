@@ -1,7 +1,7 @@
 // First-person view: you hang on the ladder and look up the mast.
 // A tiny hand-made 3D renderer on Canvas 2D (no library, so the game still works offline).
 // World units are metres: X across the ladder, Y up (hold i sits at i + OFF), Z away from you.
-import { grip } from './grip.js';
+import { grip, stub } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
 
 const OFF = 2;
@@ -229,6 +229,15 @@ export function createFirstPerson(front, dims) {
       const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      // the other side: its bar has snapped off, only a bent stump is left
+      const sX = -X, qs = project(sX, y, z0), qsa = project(sX - hw, y, z0), qsb = project(sX + hw, y, z0);
+      if (qs && qsa && qsb) {
+        x.strokeStyle = '#2f363e';
+        line([-side * LAD, y, 0], [sX + side * hw * 0.8, y, 0], 0.035);
+        line([sX + side * hw * 0.8, y, 0], [sX + side * hw * 0.8, y, z0], 0.032);
+        const sw = Math.abs(qsb[0] - qsa[0]);
+        stub(x, { cx: qs[0], cy: qs[1], w: sw, h: sw * 0.34, side: -side, i });
+      }
       // bracket back to the rail, and the underside of the grip (we look up at it)
       x.strokeStyle = rusty ? '#5a2a12' : '#2f363e';
       line([side * LAD, y, 0], [X - side * hw * 0.8, y, 0], 0.035);

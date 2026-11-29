@@ -1,6 +1,6 @@
 // Side view of the mast. Everything is drawn in "logical" pixels: the view is
 // at least 900 tall and 720 wide, and the canvas is scaled to fit any screen.
-import { grip } from './grip.js';
+import { grip, stub } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
 import { fallHeight } from './game.js';
 import { createFirstPerson } from './fp.js';
@@ -307,6 +307,7 @@ export function createRenderer(canvas, hooks = {}) {
       const next = k === 1 && run.mode === 'climb';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      stub(x, { cx: cx - side * HOLDX, cy: y, w: 44 * PX, h: 16, side: -side, arm: HOLDX - 22 * PX - LAD, i });
       grip(x, { cx: hx, cy: y, w: 44 * PX, h: 16, side, arm: HOLDX - 22 * PX - LAD, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
       x.restore();
     }
@@ -721,8 +722,9 @@ export function createRenderer(canvas, hooks = {}) {
       if (i > TOP || i < 1) continue;
       const live = k > 0 || (run.ev && run.ev.i === i);
       const e = live && c.events[i] && !run.done.has(i) ? c.events[i].type : null;
-      out.push({ i, X: (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel',
-        next: k === 1 && run.mode === 'climb', alpha: k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25) });
+      const X = (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, alpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      out.push({ i, X, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && run.mode === 'climb', alpha });
+      out.push({ i, X: -X, Y: i + OFF, kind: 'steel', broken: true, next: false, alpha }); // the other side: snapped off
     }
     return out;
   }

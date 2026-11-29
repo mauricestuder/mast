@@ -197,13 +197,13 @@ export function createFirstPerson(x) {
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4;
-    for (let k = look; k >= 0; k--) {
+    // k starts at 1: the hold you are already holding is not drawn, it only gets in the way under your glove
+    for (let k = look; k >= 1; k--) {
       const i = run.h + k;
       if (i > TOP || i < 1) continue;
       const y = i + OFF, side = c.sides[i] === 'L' ? -1 : 1, X = side * HX;
-      const live = k > 0 || (run.ev && run.ev.i === i); // the hold you are on only shows its trouble while it happens
-      const rusty = live && c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
-      const slick = live && c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
+      const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
+      const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
       const next = k === 1 && run.mode === 'climb';
       const hw = 0.13, z0 = -0.16; // front face of the grip
       const q = project(X, y, z0), qa = project(X - hw, y, z0), qb = project(X + hw, y, z0);

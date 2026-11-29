@@ -161,22 +161,31 @@ export function stub(x, { cx, cy, w, h, side, i = 0 }) {
   x.scale(-side, 1);             // +x now points inward, away from the pole
   x.rotate(bend);                // positive = bent down
   const g = x.createLinearGradient(0, -r, 0, r);
-  g.addColorStop(0, '#f0a060'); g.addColorStop(0.45, '#b4552a'); g.addColorStop(1, '#4a1c0a'); // rusted through
+  g.addColorStop(0, '#ff6a6a'); g.addColorStop(0.45, '#e01818'); g.addColorStop(1, '#6a0606'); // warning red (rust is brown)
   x.fillStyle = g;
   // red warning glow behind it so it reads as "broken" at a glance
-  x.save(); x.shadowColor = 'rgba(255,70,40,.9)'; x.shadowBlur = h * 1.2;
+  x.save(); x.shadowColor = 'rgba(255,30,30,.9)'; x.shadowBlur = h * 1.2;
   x.beginPath(); x.moveTo(0, -r); x.lineTo(len, -r); x.lineTo(len, r); x.lineTo(0, r); x.closePath(); x.fill(); x.restore();
+  const shape = () => {
+    x.beginPath();
+    x.moveTo(0, -r);
+    x.lineTo(len, -r);
+    // jagged broken end
+    x.lineTo(len - h * 0.25, -r * 0.35);
+    x.lineTo(len + h * 0.1, r * 0.1);
+    x.lineTo(len - h * 0.3, r * 0.55);
+    x.lineTo(len - h * 0.05, r);
+    x.lineTo(0, r);
+    x.closePath();
+  };
+  shape(); x.fill();
+  // white warning stripes, like hazard tape: broken bars never look like rusty ones
+  x.save(); x.clip();
+  x.strokeStyle = 'rgba(255,255,255,.95)'; x.lineWidth = Math.max(1.5, h * 0.3);
   x.beginPath();
-  x.moveTo(0, -r);
-  x.lineTo(len, -r);
-  // jagged broken end
-  x.lineTo(len - h * 0.25, -r * 0.35);
-  x.lineTo(len + h * 0.1, r * 0.1);
-  x.lineTo(len - h * 0.3, r * 0.55);
-  x.lineTo(len - h * 0.05, r);
-  x.lineTo(0, r);
-  x.closePath(); x.fill();
-  x.strokeStyle = 'rgba(10,14,20,.6)'; x.lineWidth = Math.max(1, h * 0.08); x.stroke();
+  for (let s = -h; s < len + h; s += h * 0.75) { x.moveTo(s, r); x.lineTo(s + h * 0.9, -r); }
+  x.stroke(); x.restore();
+  shape(); x.strokeStyle = 'rgba(10,14,20,.7)'; x.lineWidth = Math.max(1, h * 0.08); x.stroke();
   // bright raw metal at the break
   x.strokeStyle = '#ffd27a'; x.lineWidth = Math.max(1.5, h * 0.16);
   x.beginPath(); x.moveTo(len - h * 0.25, -r * 0.35); x.lineTo(len + h * 0.1, r * 0.1); x.lineTo(len - h * 0.3, r * 0.55); x.stroke();

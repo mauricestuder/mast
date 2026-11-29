@@ -1,6 +1,6 @@
 // Headless check: the tower can be climbed, and the rules punish what they should.
 // Run: node mast/tools/verify.mjs
-import { buildCourse, TOP, ZONES } from '../js/course.js';
+import { buildCourse, randomCourse, TOP, ZONES } from '../js/course.js';
 import { newRun, press, update, beatAt } from '../js/game.js';
 
 const course = buildCourse();
@@ -112,7 +112,7 @@ for (const type of ['bird', 'gust']) {
   const a = buildCourse(1234), b = buildCourse(98765);
   ok(a.sides.join('') !== b.sides.join(''), 'random towers should differ');
   for (let n = 0; n < 30; n++) {
-    const c = buildCourse(1 + Math.floor(Math.random() * 2 ** 31));
+    const c = randomCourse();
     const types = new Set(c.events.filter(Boolean).map((e) => e.type));
     ok(types.size === 4, 'a random tower lacks an encounter type');
     const run = newRun(c);

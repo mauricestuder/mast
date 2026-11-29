@@ -1,4 +1,4 @@
-import { buildCourse, TOP, ZONES, zoneAt } from './course.js';
+import { buildCourse, randomCourse, TOP, ZONES, zoneAt } from './course.js';
 import { newRun, press, update, speed, beatAt } from './game.js';
 import { createRenderer } from './render.js';
 import { initInput, setBindings, captureNext, cancelCapture, keyLabel, DEFAULT_KEYS, ACTIONS } from './input.js';
@@ -251,7 +251,7 @@ function start(from, kind) {
   endCine(false);
   finishRun();
   const practice = kind === 'practice', safe = kind === 'safe', random = kind === 'random';
-  run = newRun(random ? buildCourse(1 + Math.floor(Math.random() * 2 ** 31)) : course, from, practice, safe);
+  run = newRun(random ? randomCourse() : course, from, practice, safe);
   run.random = random;
   recordAtStart = practice ? 0 : bestOf(run);
   if (kind === 'climb') save.attempts++;

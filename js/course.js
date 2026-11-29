@@ -70,3 +70,11 @@ export function buildCourse(seed = 600) {
   }
   return { sides, events, top: TOP };
 }
+
+/** A brand-new tower for Random mode: re-rolled until it has every kind of encounter. */
+export function randomCourse() {
+  for (;;) {
+    const c = buildCourse(1 + Math.floor(Math.random() * 2 ** 31));
+    if (new Set(c.events.filter(Boolean).map((e) => e.type)).size === 4) return c;
+  }
+}

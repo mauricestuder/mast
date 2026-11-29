@@ -54,9 +54,16 @@ export function createRenderer(canvas, hooks = {}) {
   let wonAt = null, zoom = 1;    // finishing cutscene
   const fp = createFirstPerson(x, { LAD: LAD / RUNG, HX: HOLDX / RUNG, W: HW / RUNG, HL: HOLDX / 2 / RUNG });
 
+  let sizedW = 0, sizedH = 0;    // window size the canvases were last sized for
   function resize() {
+    const W = window.innerWidth || document.documentElement.clientWidth;
+    const H = window.innerHeight || document.documentElement.clientHeight;
+    // The window can report 0 x 0 at start-up (app launched from the home screen, a background
+    // tab). Sizing for that gives NaN layout values and a black screen, so wait for a real size:
+    // draw() calls resize() again as soon as the window has one.
+    if (!(W > 0 && H > 0)) return;
+    sizedW = window.innerWidth; sizedH = window.innerHeight;
     dpr = Math.min(2, window.devicePixelRatio || 1);
-    const W = window.innerWidth, H = window.innerHeight;
     s = Math.min(H / 900, W / 720);
     LW = W / s; LH = H / s;
     for (const c of g3 ? [canvas, backCanvas, glCanvas] : [canvas]) {
@@ -413,7 +420,9 @@ export function createRenderer(canvas, hooks = {}) {
     const flail = run.mode === 'falling' || run.mode === 'down';
     // climbing motion: the new hand reaches up to its hold, the body pulls up after it, a foot steps
     const climbing = run.mode === 'climb' || run.mode === 'event';
-    const p = climbing ? clamp((now - grabT) / 150) : 1, e = 1 - (1 - p) * (1 - p);
+    // same side as the hold before: a two-step move (see the hand targets below)
+    const repeat = climbing && run.h >= 2 && run.course.sides[run.h] === run.course.sides[run.h - 1];
+    const p = climbing ? clamp((now - grabT) / (repeat ? 200 : 150)) : 1, e = 1 - (1 - p) * (1 - p);
     const reachY = -(run.h - dh) * RUNG; // where the hold is right now (the camera is still catching up)
     const breathe = p >= 1 && run.mode === 'climb' ? Math.sin(now / 420) * 2 : 0;
     // hand targets: hand over hand, one glove on the hold just grabbed and one on the hold below it.
@@ -423,9 +432,24 @@ export function createRenderer(canvas, hooks = {}) {
     const on = (j, railSide) => j >= 1
       ? [sideOf(j) * (HOLDX - 8 * PX), reachY + (run.h - j) * RUNG]
       : [railSide * LAD, reachY + (run.h - j) * RUNG];
-    const hold0 = on(run.h, sU), hold1 = on(run.h - 1, -sU), from = on(run.h - 2, sU);
-    // the reaching hand comes up from two holds down, swinging out a little on the way
-    let hU = [lerp(from[0], hold0[0], e) + sU * Math.sin(Math.PI * p) * 16, lerp(from[1], hold0[1], e)], hD = hold1;
+    // Each hand stays on its own side, like the buttons. Where the hold below the top one is on the
+    // same side, the other hand holds the rail beside it instead.
+    const lower = (j, sTop) => j - 1 >= 1 && sideOf(j - 1) === sTop
+      ? [-sTop * LAD, reachY + (run.h - j + 1) * RUNG] : on(j - 1, -sTop);
+    const hold0 = on(run.h, sU), hold1 = lower(run.h, sU);
+    let hU, hD = hold1;
+    if (!repeat) { // the reaching hand comes up from below the last hold, swinging out a little on the way
+      const from = lower(run.h - 1, -sU);
+      hU = [lerp(from[0], hold0[0], e) + sU * Math.sin(Math.PI * p) * 16, lerp(from[1], hold0[1], e)];
+    } else {
+      // Same side twice: this hand is already on the last hold. First the other hand lets go and comes
+      // up to the rail beside it, then this hand reaches for the new hold.
+      const ease = (t) => 1 - (1 - t) * (1 - t);
+      const a = clamp(p / 0.4), b = clamp((p - 0.4) / 0.6), ea = ease(a), eb = ease(b);
+      const d0 = lower(run.h - 1, sU), u0 = on(run.h - 1, sU);
+      hD = [lerp(d0[0], hold1[0], ea) - sU * Math.sin(Math.PI * a) * 16, lerp(d0[1], hold1[1], ea) - Math.sin(Math.PI * a) * 6];
+      hU = [lerp(u0[0], hold0[0], eb) + sU * Math.sin(Math.PI * b) * 16, lerp(u0[1], hold0[1], eb)];
+    }
     if (slipping) { hU = [side * 70, -10]; hD = [-side * 95, 40 + Math.sin(now / 50) * 20]; }
     if (ev && ev.type === 'rust') { hU = [side * 80, 30 + Math.sin(now / 30) * 10]; hD = [-side * (HOLDX - 8 * PX), RUNG]; }
     if (flail) { hU = [-90, -30 + Math.sin(now / 70) * 30]; hD = [90, -20 + Math.cos(now / 70) * 30]; }
@@ -609,6 +633,7 @@ export function createRenderer(canvas, hooks = {}) {
 
   // ---------- frame ----------
   function draw(run, now, dt, st) {
+    if (window.innerWidth !== sizedW || window.innerHeight !== sizedH) resize(); // catches a missed resize event
     const target = run.mode === 'falling' ? fallHeight(run, now) : run.mode === 'down' ? run.fall.to : run.h;
     if (run.mode === 'falling' || run.mode === 'down' || prevMode === 'down') dh = target;
     else dh += (target - dh) * Math.min(1, dt * 24);

@@ -454,6 +454,7 @@ function adrenaline() {
 }
 
 function frame(t) {
+  requestAnimationFrame(frame); // first, so an error in one frame can't stop the game for good
   const dt = Math.min(0.05, (t - last) / 1000);
   last = t;
   const now = clock();
@@ -491,7 +492,6 @@ function frame(t) {
       while (ticked < ev.count && now >= beatAt(ev, ticked)) { ticked++; sfx.tick(); }
     }
   }
-  requestAnimationFrame(frame);
 }
 
 // section marks on the progress bar

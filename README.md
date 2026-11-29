@@ -16,15 +16,6 @@ installed as an app (Share → Add to Home Screen on iPhone). It works offline o
 - **Practice** any section you've reached, play **safe mode** (a mistake only costs 5 m), or **random** (a new tower every attempt). Both have their own record.
 - Records and best times are saved. Reaching the top plays a sunrise cutscene.
 
-## Lane mode
-
-**Play:** https://mauricestuder.github.io/mast/hero.html: the same game and tower, with another way to
-read it. The climber is on the left; on the right the holds come down two note lanes (← / →) to a hit
-line, like a rhythm game without music. Encounters come down as wide bars, and the buttons under the
-lanes light up for the one you need; a gust's beats fall in time onto the line. You only see as many
-holds ahead as on the tower. On phones you tap the lanes and the buttons under them. Records are
-shared with the classic game.
-
 ## Views and controls
 
 - **3D side view** or **first person** — switch with **V** or the 👁 button.
@@ -49,7 +40,6 @@ node tools/verify.mjs
 checks that the tower can be climbed and that every event can kill you.
 
 - `js/game.js` — rules (no DOM), `js/course.js` — the tower layout.
-- `hero.html` + `js/lanes.js` — lane mode (a copy of `index.html` with `data-mode="hero"`).
 - `js/render.js` — side view; `js/side3d.js` — its 3D layer; `js/rig.js` turns the climber's
   drawing calls into 3D parts; `js/fp.js` — first person; `js/grip.js` — the holds.
 - The 3D side view's red-and-white mast is `models/mast.glb`, exported from `models/mast.blend`

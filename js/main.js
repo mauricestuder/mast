@@ -4,7 +4,6 @@ import { createRenderer } from './render.js';
 import { initInput, setBindings, captureNext, cancelCapture, keyLabel, DEFAULT_KEYS, ACTIONS } from './input.js';
 import * as sfx from './audio.js';
 import * as storage from './save.js';
-import { createLanes } from './lanes.js';
 
 const $ = (id) => document.getElementById(id);
 const course = buildCourse();
@@ -22,9 +21,7 @@ let bannerTimers = {};
 let cineAt = 0; // finishing cutscene start (0 = none)
 
 const clock = () => performance.now() - pausedTotal;
-// hero.html is the lane mode: same game, the holds come down note lanes on the right
-const HERO = document.documentElement.dataset.mode === 'hero';
-const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder(), hero: HERO });
+const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder() });
 
 // ---------------------------------------------------------------- screens
 const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win'];
@@ -430,15 +427,13 @@ function endCine(toWin = true) {
 }
 $('cine').addEventListener('pointerdown', () => { if (clock() - cineAt > 600) endCine(); });
 
-function onKey(k) {
+initInput((k, t) => {
   sfx.unlock();
   const now = clock();
   if (cineAt) { if (now - cineAt > 600) endCine(); return; }
-  if (screen === 'play') { const r = press(run, k, now); if (lanes) lanes.hit(k, r, now); handle(r, now); }
+  if (screen === 'play') handle(press(run, k, now), now);
   else if (screen === 'dead' && (k === 'L' || k === 'R') && now - deadAt > 400) again();
-}
-const lanes = HERO ? createLanes($('lanes'), { onPress: onKey, keyFor, touch: coarse }) : null;
-initInput(onKey, (cmd) => {
+}, (cmd) => {
   if (cmd === 'pause') { if (screen === 'play') pause(); else if (screen === 'pause') { unpause(); show('play'); } }
   if (cmd === 'restart' && (screen === 'play' || screen === 'dead' || screen === 'win' || screen === 'pause')) { unpause(); again(); }
   if (cmd === 'view') { toggleView(); return; }
@@ -468,7 +463,6 @@ function frame(t) {
 
   const adren = adrenaline();
   renderer.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { record: recordAtStart, adren, shake: save.settings.shake, view: save.settings.view });
-  if (lanes) lanes.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { dh: renderer.height, flash: renderer.flash, active: screen === 'play' && !cineAt });
   sfx.wind(run.h / TOP, run.mode === 'event' && run.ev.type === 'gust');
 
   if (screen === 'play' && adren > 0.15 && run.mode !== 'falling' && now > nextBeat) {

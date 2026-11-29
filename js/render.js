@@ -71,8 +71,7 @@ export function createRenderer(canvas, hooks = {}) {
       c.style.width = W + 'px'; c.style.height = H + 'px';
     }
     if (g3) g3.resize(canvas.width, canvas.height);
-    // lane mode (hero.html): the climber on the left, the lanes take the right side
-    cx = hooks.hero ? LW * (LH > LW * 1.2 ? 0.26 : 0.3) : LW > 1150 ? LW * 0.42 : LW / 2;
+    cx = LW > 1150 ? LW * 0.42 : LW / 2;
     anchorY = LH * (LH > LW * 1.2 ? 0.57 : 0.6); // portrait: leave room for touch buttons
   }
 
@@ -765,5 +764,5 @@ export function createRenderer(canvas, hooks = {}) {
 
   resize();
   window.addEventListener('resize', resize);
-  return { draw, onResult, resize, get height() { return dh; }, get flash() { return flash; } };
+  return { draw, onResult, resize, get height() { return dh; } };
 }

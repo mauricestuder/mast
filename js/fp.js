@@ -324,26 +324,57 @@ export function createFirstPerson(x) {
   }
 
   // ---------- your hands ----------
+  // Hand over hand: one glove on the hold just grabbed, the other on the hold below it.
+  // The held bars are drawn here, right under the gloves, so the hands really close round them.
+  const HW = 0.13, Z0 = -0.16; // grip half length and front face, same as holds()
+  function heldBar(run, now, i) {
+    if (i < 1 || i > TOP) return null;
+    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, X = sd * HX, y = i + OFF;
+    const q = project(X, y, Z0), qa = project(X - HW, y, Z0), qb = project(X + HW, y, Z0);
+    if (!q || !qa || !qb) return null;
+    const ev = run.mode === 'event' && run.ev && run.ev.i === i ? run.ev.type : null;
+    const kind = ev === 'rust' ? 'rust' : ev === 'slip' ? 'ice' : 'steel';
+    const w = Math.abs(qb[0] - qa[0]);
+    return { draw() {
+      x.save();
+      x.strokeStyle = kind === 'rust' ? '#5a2a12' : '#2f363e';
+      line([sd * LAD, y, 0], [X - sd * HW * 0.8, y, 0], 0.035);
+      for (const e of [-1, 1]) line([X + e * HW * 0.8, y, 0], [X + e * HW * 0.8, y, Z0], 0.032);
+      grip(x, { cx: q[0], cy: q[1], w, h: w * 0.34, side: sd, kind, now, i });
+      x.restore();
+    }, at: [q[0] - sd * w * 0.12, q[1]], side: sd, h: w * 0.34 };
+  }
   function hands(run, now, grabT) {
     if (run.mode === 'down') return;
     const u = Math.min(LW / 720, LH / 900);
     const side = run.lastSide === 'L' ? -1 : 1;
     const ev = run.mode === 'event' ? run.ev : null;
-    const hy = run.h + OFF;
-    const at = (X, Y, Z, fallbackY) => {
-      const p = project(X, Y, Z);
-      if (!p) return [cx0 + Math.sign(X) * LW * 0.3, fallbackY];
-      return [p[0], Math.min(p[1], fallbackY)];
-    };
     const floorY = LH * 0.97;
-    let up = at(side * HX, hy, -0.2, floorY);
-    let dn = at(-side * LAD, hy - 0.25, -0.04, floorY);
-    // reach: the new hand travels up from below to the hold just grabbed
+    const at = (X, Y, Z) => {
+      const p = project(X, Y, Z);
+      if (!p) return [cx0 + Math.sign(X) * LW * 0.3, floorY];
+      return [p[0], Math.min(p[1], floorY)];
+    };
+    const onLadder = run.mode !== 'falling';
+    // where each hand holds on: a bar, or a ladder rail below the first hold
+    const spot = (j, railSide) => {
+      const b = onLadder ? heldBar(run, now, j) : null;
+      if (b) return { p: b.at, bar: b, side: b.side };
+      return { p: at(railSide * LAD, j + OFF, -0.04), bar: null, side: railSide };
+    };
+    const sU = run.h >= 1 ? (run.course.sides[run.h] === 'L' ? -1 : 1) : side;
+    const top = spot(run.h, sU);
+    // the lower hold is often already below the bottom of the screen: then that hand rests on the
+    // ladder rail just under you, where you can still see it
+    let low = spot(run.h - 1, -sU);
+    if (!low.bar || low.p[1] > LH * 0.9) low = { p: at(-sU * LAD, run.h + OFF - 0.25, -0.04), bar: null, side: -sU };
+    let up = top.p, dn = low.p;
+    // reach: the new hand travels up from two holds down to the hold just grabbed
     const climbing = run.mode === 'climb' || run.mode === 'event';
     const p = climbing ? clamp((now - grabT) / 150) : 1, e = 1 - (1 - p) * (1 - p);
     if (p < 1) {
-      const from = at(side * LAD, hy - 0.9, -0.04, floorY);
-      up = [lerp(from[0], up[0], e) + side * Math.sin(Math.PI * p) * 40 * u, lerp(from[1], up[1], e)];
+      const from = spot(run.h - 2, sU).p;
+      up = [lerp(from[0], up[0], e) + sU * Math.sin(Math.PI * p) * 40 * u, lerp(from[1], up[1], e)];
     }
     if (ev && ev.type === 'slip') { const s = 40 * u + Math.sin(now / 40) * 10 * u; up = [up[0], up[1] + s]; dn = [dn[0], dn[1] + s * 0.6]; }
     if (ev && ev.type === 'rust') up = [up[0] + Math.sin(now / 30) * 8 * u, up[1] + 30 * u];
@@ -352,8 +383,14 @@ export function createFirstPerson(x) {
       up = [cx0 + side * LW * 0.28 + Math.sin(now / 70) * 40 * u, LH * 0.55 + Math.cos(now / 80) * 60 * u];
       dn = [cx0 - side * LW * 0.3 + Math.cos(now / 70) * 40 * u, LH * 0.6 + Math.sin(now / 90) * 60 * u];
     }
-    arm(up, side, u, true);
-    arm(dn, -side, u, false);
+    // bars first, then the arms on top of them; the lower bar sits further down, so it goes first
+    if (low.bar) low.bar.draw();
+    if (top.bar) top.bar.draw();
+    // the arm comes from the shoulder on the side of the hold; with both holds on one side, cross over
+    const armSideU = sU, armSideD = low.side === sU ? -sU : low.side;
+    const gripped = (h, b) => !!b && Math.hypot(h[0] - b.at[0], h[1] - b.at[1]) < 6 * u;
+    arm(dn, armSideD, u, gripped(dn, low.bar) ? low.bar.h : 0);
+    arm(up, armSideU, u, gripped(up, top.bar) ? top.bar.h : 0);
   }
 
   function arm(h, side, u, front) {
@@ -368,14 +405,30 @@ export function createFirstPerson(x) {
     x.strokeStyle = '#2c5068'; x.lineWidth = 46 * u; // cuff
     const cx = lerp(mx, h[0], 0.75), cy = lerp(my, h[1] + 30 * u, 0.75);
     x.beginPath(); x.moveTo(cx, cy); x.lineTo(lerp(cx, h[0], 0.3), lerp(cy, h[1] + 30 * u, 0.3)); x.stroke();
-    // glove gripping
+    // glove. barH > 0: closed round a bar of that thickness — the palm sits under it and the
+    // fingers curl over the top, so the bar shows between the knuckles and the cuff
+    const barH = front;
     x.fillStyle = '#e0a321';
-    x.beginPath(); x.ellipse(h[0], h[1] + 8 * u, 30 * u, 26 * u, 0, 0, 7); x.fill();
-    x.fillStyle = '#c98d14';
-    for (let k = 0; k < 4; k++) { x.beginPath(); x.ellipse(h[0] - 18 * u + k * 12 * u, h[1] - 10 * u, 6.5 * u, 9 * u, 0, 0, 7); x.fill(); }
-    x.fillStyle = '#e0a321';
-    x.beginPath(); x.ellipse(h[0] - side * 24 * u, h[1] + 6 * u, 9 * u, 14 * u, side * 0.5, 0, 7); x.fill(); // thumb
-    void front;
+    if (barH > 0) {
+      u *= Math.min(1.8, Math.max(1, barH / (24 * u))); // a near, thick bar gets a bigger hand
+      const t = Math.max(barH, 14 * u);
+      x.beginPath(); x.ellipse(h[0], h[1] + t * 0.55 + 12 * u, 28 * u, 20 * u, 0, 0, 7); x.fill(); // palm under the bar
+      x.fillStyle = '#c98d14';
+      for (let k = 0; k < 4; k++) { // fingers wrapped over the top of the bar
+        const fx = h[0] - 18 * u + k * 12 * u;
+        x.beginPath(); x.roundRect(fx - 6 * u, h[1] - t * 0.62, 12 * u, t * 1.05, 6 * u); x.fill();
+      }
+      x.fillStyle = 'rgba(0,0,0,.25)';
+      for (let k = 0; k < 4; k++) { x.beginPath(); x.ellipse(h[0] - 18 * u + k * 12 * u, h[1] - t * 0.55, 5 * u, 3 * u, 0, 0, 7); x.fill(); } // knuckles
+      x.fillStyle = '#e0a321';
+      x.beginPath(); x.ellipse(h[0] - side * 26 * u, h[1] + t * 0.2, 8 * u, 13 * u, side * 0.5, 0, 7); x.fill(); // thumb round the front
+    } else {
+      x.beginPath(); x.ellipse(h[0], h[1] + 8 * u, 30 * u, 26 * u, 0, 0, 7); x.fill();
+      x.fillStyle = '#c98d14';
+      for (let k = 0; k < 4; k++) { x.beginPath(); x.ellipse(h[0] - 18 * u + k * 12 * u, h[1] - 10 * u, 6.5 * u, 9 * u, 0, 0, 7); x.fill(); }
+      x.fillStyle = '#e0a321';
+      x.beginPath(); x.ellipse(h[0] - side * 24 * u, h[1] + 6 * u, 9 * u, 14 * u, side * 0.5, 0, 7); x.fill(); // thumb
+    }
     x.restore();
   }
 

@@ -11,6 +11,7 @@ export const RUNG = 45;   // pixels per metre (one hold per metre)
 const OFF = 2;            // hold i sits at i + OFF metres, so you start on the ladder
 const HW = 170;           // half width of the mast
 const LAD = 60;           // half width of the ladder
+const lerp = (a, b, t) => a + (b - a) * t;
 const HOLDX = 88;         // holds sit just outside the ladder
 
 const SKY = [ // [at height fraction, top, middle, bottom]
@@ -287,15 +288,17 @@ export function createRenderer(canvas, hooks = {}) {
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4; // lightning shows what's ahead
-    for (let k = look; k >= 1; k--) {
+    // k = 0 and -1 are the two holds in your hands
+    for (let k = look; k >= -1; k--) {
       const i = run.h + k;
-      if (i > TOP) continue;
+      if (i > TOP || i < 1) continue;
       const y = sy(i + OFF), side = c.sides[i] === 'L' ? -1 : 1, hx = cx + side * HOLDX;
-      const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
-      const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
+      const live = k > 0 || (run.ev && run.ev.i === i); // a held hold only shows its trouble while it happens
+      const rusty = live && c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
+      const slick = live && c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
       const next = k === 1 && run.mode === 'climb';
       x.save();
-      x.globalAlpha = k === 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
       grip(x, { cx: hx, cy: y, w: 44, h: 16, side, arm: HOLDX - 22 - LAD, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
       x.restore();
     }
@@ -412,8 +415,16 @@ export function createRenderer(canvas, hooks = {}) {
     const p = climbing ? clamp((now - grabT) / 150) : 1, e = 1 - (1 - p) * (1 - p);
     const reachY = -(run.h - dh) * RUNG; // where the hold is right now (the camera is still catching up)
     const breathe = p >= 1 && run.mode === 'climb' ? Math.sin(now / 420) * 2 : 0;
-    // hand targets
-    let hU = [side * (HOLDX - 8 + Math.sin(Math.PI * p) * 16), RUNG * (1 - e) + reachY * e], hD = [-side * (HOLDX - 8), RUNG + reachY * 0.3];
+    // hand targets: hand over hand, one glove on the hold just grabbed and one on the hold below it.
+    // Below the first hold the hands are on the ladder rails.
+    const sideOf = (j) => (run.course.sides[j] === 'L' ? -1 : 1);
+    const sU = run.h >= 1 ? sideOf(run.h) : side;
+    const on = (j, railSide) => j >= 1
+      ? [sideOf(j) * (HOLDX - 8), reachY + (run.h - j) * RUNG]
+      : [railSide * LAD, reachY + (run.h - j) * RUNG];
+    const hold0 = on(run.h, sU), hold1 = on(run.h - 1, -sU), from = on(run.h - 2, sU);
+    // the reaching hand comes up from two holds down, swinging out a little on the way
+    let hU = [lerp(from[0], hold0[0], e) + sU * Math.sin(Math.PI * p) * 16, lerp(from[1], hold0[1], e)], hD = hold1;
     if (slipping) { hU = [side * 70, -10]; hD = [-side * 95, 40 + Math.sin(now / 50) * 20]; }
     if (ev && ev.type === 'rust') { hU = [side * 80, 30 + Math.sin(now / 30) * 10]; hD = [-side * (HOLDX - 8), RUNG]; }
     if (flail) { hU = [-90, -30 + Math.sin(now / 70) * 30]; hD = [90, -20 + Math.cos(now / 70) * 30]; }
@@ -434,7 +445,7 @@ export function createRenderer(canvas, hooks = {}) {
     x.fillStyle = '#2c5068'; x.fillRect(-16, sh + 30, 32, 5);
     // arms
     x.strokeStyle = '#14101a';
-    const hl = hU[0] < 0 ? hU : hD, hr = hU[0] < 0 ? hD : hU;
+    const hl = hU[0] < hD[0] ? hU : hD, hr = hl === hU ? hD : hU;
     limb(-10, sh + 4, hl[0], hl[1], 14, 10);
     limb(10, sh + 4, hr[0], hr[1], -14, 10);
     // gloves
@@ -678,12 +689,13 @@ export function createRenderer(canvas, hooks = {}) {
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4;
-    for (let k = look; k >= 1; k--) {
+    for (let k = look; k >= -1; k--) { // k = 0 and -1: the holds in your hands
       const i = run.h + k;
-      if (i > TOP) continue;
-      const e = c.events[i] && !run.done.has(i) ? c.events[i].type : null;
+      if (i > TOP || i < 1) continue;
+      const live = k > 0 || (run.ev && run.ev.i === i);
+      const e = live && c.events[i] && !run.done.has(i) ? c.events[i].type : null;
       out.push({ i, X: (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel',
-        next: k === 1 && run.mode === 'climb', alpha: k === 1 ? 1 : clamp(1.05 - k * 0.13, 0.25) });
+        next: k === 1 && run.mode === 'climb', alpha: k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25) });
     }
     return out;
   }

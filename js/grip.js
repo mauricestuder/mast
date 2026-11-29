@@ -148,20 +148,24 @@ export function grip(x, { cx, cy, w, h, side, arm = 0, kind = 'steel', next = fa
  */
 export function stubLook(i) {
   const v = Math.floor(rnd(i, 42) * 3);
-  if (v === 0) return { len: 0.62 + rnd(i, 40) * 0.15, bend: 0.75 + rnd(i, 41) * 0.35 }; // bent down
-  if (v === 1) return { len: 0.4 + rnd(i, 40) * 0.12, bend: 0.12 + rnd(i, 41) * 0.12 };  // snapped at a slant
-  return { len: 0.16 + rnd(i, 40) * 0.06, bend: 0.05 };                                    // short stump
+  if (v === 0) return { len: 0.7 + rnd(i, 40) * 0.15, bend: 0.7 + rnd(i, 41) * 0.3 };   // bent down
+  if (v === 1) return { len: 0.5 + rnd(i, 40) * 0.12, bend: 0.15 + rnd(i, 41) * 0.12 };  // snapped at a slant
+  return { len: 0.32 + rnd(i, 40) * 0.06, bend: 0.06 };                                    // short stump
 }
 
 export function stub(x, { cx, cy, w, h, side, i = 0 }) {
-  const outer = cx + side * w / 2, r = h / 2, { len: lf, bend } = stubLook(i), len = w * lf;
+  const outer = cx + side * w / 2, r = h * 0.6, { len: lf, bend } = stubLook(i), len = w * lf;
   x.save();
+  x.globalAlpha = Math.min(1, x.globalAlpha * 1.35); // broken bars stay easy to see further up
   x.translate(outer, cy);
   x.scale(-side, 1);             // +x now points inward, away from the pole
   x.rotate(bend);                // positive = bent down
   const g = x.createLinearGradient(0, -r, 0, r);
-  g.addColorStop(0, '#9aa4ae'); g.addColorStop(0.5, '#5d6772'); g.addColorStop(1, '#2b3138');
+  g.addColorStop(0, '#f0a060'); g.addColorStop(0.45, '#b4552a'); g.addColorStop(1, '#4a1c0a'); // rusted through
   x.fillStyle = g;
+  // red warning glow behind it so it reads as "broken" at a glance
+  x.save(); x.shadowColor = 'rgba(255,70,40,.9)'; x.shadowBlur = h * 1.2;
+  x.beginPath(); x.moveTo(0, -r); x.lineTo(len, -r); x.lineTo(len, r); x.lineTo(0, r); x.closePath(); x.fill(); x.restore();
   x.beginPath();
   x.moveTo(0, -r);
   x.lineTo(len, -r);
@@ -174,7 +178,7 @@ export function stub(x, { cx, cy, w, h, side, i = 0 }) {
   x.closePath(); x.fill();
   x.strokeStyle = 'rgba(10,14,20,.6)'; x.lineWidth = Math.max(1, h * 0.08); x.stroke();
   // bright raw metal at the break
-  x.strokeStyle = '#ffb070'; x.lineWidth = Math.max(1, h * 0.1);
+  x.strokeStyle = '#ffd27a'; x.lineWidth = Math.max(1.5, h * 0.16);
   x.beginPath(); x.moveTo(len - h * 0.25, -r * 0.35); x.lineTo(len + h * 0.1, r * 0.1); x.lineTo(len - h * 0.3, r * 0.55); x.stroke();
   x.restore();
 }

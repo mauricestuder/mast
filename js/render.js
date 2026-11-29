@@ -7,12 +7,13 @@ import { createFirstPerson } from './fp.js';
 import { createSide3D } from './side3d.js';
 import { createRig } from './rig.js';
 
-export const RUNG = 45;   // pixels per metre (one hold per metre)
+export const RUNG = 58;   // pixels per metre (one hold per metre)
+const PX = RUNG / 45;     // the mast is modelled in metres (models/mast.glb), so its sizes on screen grow with RUNG
 const OFF = 2;            // hold i sits at i + OFF metres, so you start on the ladder
-const HW = 170;           // half width of the mast
-const LAD = 60;           // half width of the ladder
+const HW = 170 * PX;      // half width of the mast
+const LAD = 60 * PX;      // half width of the ladder
 const lerp = (a, b, t) => a + (b - a) * t;
-const HOLDX = 88;         // holds sit just outside the ladder
+const HOLDX = 88 * PX;    // holds sit just outside the ladder
 
 const SKY = [ // [at height fraction, top, middle, bottom]
   [0.0, '#1b2350', '#7a3f6a', '#f6a35c'],
@@ -51,7 +52,7 @@ export function createRenderer(canvas, hooks = {}) {
   let prevMode = 'climb';
   let lastH = 0, grabT = -1e9;  // climbing animation: when the last hold was grabbed
   let wonAt = null, zoom = 1;    // finishing cutscene
-  const fp = createFirstPerson(x);
+  const fp = createFirstPerson(x, { LAD: LAD / RUNG, HX: HOLDX / RUNG, W: HW / RUNG, HL: HOLDX / 2 / RUNG });
 
   function resize() {
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -299,7 +300,7 @@ export function createRenderer(canvas, hooks = {}) {
       const next = k === 1 && run.mode === 'climb';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      grip(x, { cx: hx, cy: y, w: 44, h: 16, side, arm: HOLDX - 22 - LAD, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
+      grip(x, { cx: hx, cy: y, w: 44 * PX, h: 16, side, arm: HOLDX - 22 * PX - LAD, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
       x.restore();
     }
   }
@@ -420,13 +421,13 @@ export function createRenderer(canvas, hooks = {}) {
     const sideOf = (j) => (run.course.sides[j] === 'L' ? -1 : 1);
     const sU = run.h >= 1 ? sideOf(run.h) : side;
     const on = (j, railSide) => j >= 1
-      ? [sideOf(j) * (HOLDX - 8), reachY + (run.h - j) * RUNG]
+      ? [sideOf(j) * (HOLDX - 8 * PX), reachY + (run.h - j) * RUNG]
       : [railSide * LAD, reachY + (run.h - j) * RUNG];
     const hold0 = on(run.h, sU), hold1 = on(run.h - 1, -sU), from = on(run.h - 2, sU);
     // the reaching hand comes up from two holds down, swinging out a little on the way
     let hU = [lerp(from[0], hold0[0], e) + sU * Math.sin(Math.PI * p) * 16, lerp(from[1], hold0[1], e)], hD = hold1;
     if (slipping) { hU = [side * 70, -10]; hD = [-side * 95, 40 + Math.sin(now / 50) * 20]; }
-    if (ev && ev.type === 'rust') { hU = [side * 80, 30 + Math.sin(now / 30) * 10]; hD = [-side * (HOLDX - 8), RUNG]; }
+    if (ev && ev.type === 'rust') { hU = [side * 80, 30 + Math.sin(now / 30) * 10]; hD = [-side * (HOLDX - 8 * PX), RUNG]; }
     if (flail) { hU = [-90, -30 + Math.sin(now / 70) * 30]; hD = [90, -20 + Math.cos(now / 70) * 30]; }
     const sh = 62 + drop + (1 - e) * 12 + breathe; // shoulders lag behind the reaching hand
     // legs (feet on rungs)
@@ -621,7 +622,7 @@ export function createRenderer(canvas, hooks = {}) {
 
     const first = st.view === 'fp' && wonAt === null; // the finishing cutscene always plays in side view
 
-    use3d = !!g3 && !first && !slow3d;
+    use3d = !!g3 && !slow3d; // first person uses the same 3D mast
     if (use3d && !force3d && dt > 0 && dt < 0.5 && perfN < 150) {
       perfT += dt; perfN++;
       if (perfN === 150 && perfT / perfN > 0.04) { slow3d = true; use3d = false; } // under ~25 fps
@@ -644,7 +645,8 @@ export function createRenderer(canvas, hooks = {}) {
     sway += (targetSway - sway) * Math.min(1, dt * 4);
     if (first) {
       particles(dt, false);
-      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG });
+      const gl = use3d ? (c) => g3.frameFP({ ...c, sky: f, now, flash }) : null;
+      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
       x.restore();
       weather(run, now, dt, f);
       vignette(st.adren, now);

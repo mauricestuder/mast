@@ -205,7 +205,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       icicle: new THREE.MeshStandardMaterial({ color: 0xe6fbff, roughness: 0.05, emissive: 0x4aa8dc, emissiveIntensity: 0.25, transparent: true, opacity: 0.9 }),
     };
   }
-  const HL = 44 / RUNG, HR = 8 / RUNG, HZ = 0.32;
+  const HL = HXm / 2, HR = 8 / RUNG, HZ = 0.32; // length in metres (fits the modelled ladder), thickness in pixels
   const holdPool = [];
   function makeHold() {
     const g = new THREE.Group(), mats = holdMats();
@@ -422,6 +422,22 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   let Wd = 1, Hd = 1;
   function resize(w, h) { Wd = w; Hd = h; renderer.setSize(w, h, false); }
 
+  function light(f, now, flash) {
+      // light: warm low sun at the bottom, cold moonlight up high, white flashes in the storm
+      const night = Math.min(1, Math.max(0, (f - 0.3) / 0.5));
+      hemi.color.copy(mixC(0xffc9a8, 0x47517e, night));
+      hemi.groundColor.copy(mixC(0x7a4a30, 0x141020, night));
+      hemi.intensity = 2.4 - night * 0.9 + flash * 4;
+      sun.color.copy(mixC(0xffb070, 0x9fb0ff, night));
+      sun.intensity = 3.2 - night * 2.2;
+      const sunUp = Math.max(0, 1 - f / 0.6); // same timing as the sun in the sky (render.js)
+      rim.color.copy(mixC(0xffa060, sun.color.getHex(), 1 - sunUp)); rim.intensity = 1.2 - night * 0.4 + sunUp * 1.6;
+      scene.fog.color.copy(mixC(0xc08860, 0x2a1c26, Math.min(1, f * 1.6)));
+
+      const blink = (now % 1500) < 900;
+      lampMat.emissive.copy(blink ? lampOn : lampOff);
+  }
+
   /** plane(X, Y) -> [px, py] device pixels of a point on the ladder plane, as the 2D layers draw it. */
   function frame({ plane, f, now, flash, holds, shapes }) {
     // solve the camera so the plane z=0 matches the 2D mapping (scale, roll and offset)
@@ -438,26 +454,37 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     camera.setViewOffset(Wd, Hd, -k * OX, k * OY, Wd, Hd);
     camera.updateProjectionMatrix();
 
-    // light: warm low sun at the bottom, cold moonlight up high, white flashes in the storm
-    const night = Math.min(1, Math.max(0, (f - 0.3) / 0.5));
-    hemi.color.copy(mixC(0xffc9a8, 0x47517e, night));
-    hemi.groundColor.copy(mixC(0x7a4a30, 0x141020, night));
-    hemi.intensity = 2.4 - night * 0.9 + flash * 4;
-    sun.color.copy(mixC(0xffb070, 0x9fb0ff, night));
-    sun.intensity = 3.2 - night * 2.2;
-    const sunUp = Math.max(0, 1 - f / 0.6); // same timing as the sun in the sky (render.js)
-    rim.color.copy(mixC(0xffa060, sun.color.getHex(), 1 - sunUp)); rim.intensity = 1.2 - night * 0.4 + sunUp * 1.6;
-    scene.fog.color.copy(mixC(0xc08860, 0x2a1c26, Math.min(1, f * 1.6)));
-
-    const blink = (now % 1500) < 900;
-    lampMat.emissive.copy(blink ? lampOn : lampOff);
-
+    light(f, now, flash);
     setHolds(holds, now);
     setRig(shapes);
     camera.layers.set(0); renderer.render(scene, camera);
     renderer.autoClear = false; renderer.clearDepth();
     camera.layers.set(1); renderer.render(scene, camera);
     renderer.autoClear = true; camera.layers.set(0);
+  }
+
+
+  // ---------- first person ----------
+  // The same scene seen from the climber's eyes. fp.js works in its own metres: the mast squeezed
+  // across by K (the side view's climber is a giant), the ladder at Z = 0 and Z pointing into the mast.
+  // Its camera: eye at (0, ey, camZ), pitched up by `pitch`, focal length f and centre (cx, cy) in device pixels.
+  function frameFP({ K, ey, camZ, pitch, roll, f: fl, cx, cy, near, sky, now, flash }) {
+    scene.scale.set(K, 1, K);           // fp's Z (into the mast) is three's -z
+    scene.position.set(0, 0, -LZ * K);  // the ladder rails land on Z = 0
+    // a custom lens centre: render a window out of a bigger, centred frame
+    const fw = 2 * Math.max(cx, Wd - cx), fh = 2 * Math.max(cy, Hd - cy);
+    camera.near = near; camera.aspect = fw / fh;
+    camera.fov = 2 * Math.atan(fh / 2 / fl) * 180 / Math.PI;
+    camera.setViewOffset(fw, fh, fw / 2 - cx, fh / 2 - cy, Wd, Hd);
+    camera.position.set(0, ey, -camZ);
+    camera.rotation.set(pitch, 0, roll); // looking down -z (into the mast), pitched up, then rolled
+    camera.updateProjectionMatrix();
+    light(sky, now, flash);
+    setHolds([], now); setRig([]);
+    camera.layers.set(0); renderer.render(scene, camera);
+    // back to the side view's setup
+    scene.scale.set(1, 1, 1); scene.position.set(0, 0, 0); camera.near = 0.5;
+    camera.rotation.set(0, 0, 0);
   }
 
   const pv = new THREE.Vector3();
@@ -468,5 +495,5 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     return [(pv.x + 1) / 2 * Wd, (1 - pv.y) / 2 * Hd];
   }
 
-  return { frame, resize, project, legs, YT, ZC, DZ };
+  return { frame, frameFP, resize, project, legs, YT, ZC, DZ };
 }

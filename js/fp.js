@@ -5,17 +5,21 @@ import { grip } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
 
 const OFF = 2;
-const LAD = 0.3;    // half width of the ladder
-const HX = 0.5;     // holds sit just outside the ladder
-const W = 1.5;      // half width of the mast
-const D = 3.0;      // depth of the mast
-const CAMZ = -0.72; // your eyes, in front of the ladder
+// Sizes come from the side view (in metres), squeezed across by K: the side view's climber is a
+// giant who spans the ladder, in first person you are a normal size. The 3D mast is squeezed the same way.
+const K = 0.4;
+const CAMZ = -0.8;  // your eyes, in front of the ladder
 const NEAR = 0.06;
 const WARN = 12;
 const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 
-export function createFirstPerson(x) {
+export function createFirstPerson(front, dims) {
+  let x = front;
+  const LAD = dims.LAD * K;  // half width of the ladder
+  const HX = dims.HX * K;    // holds sit just outside the ladder
+  const W = dims.W * K;      // half width of the mast
+  const D = dims.W * 1.6 * K; // depth of the mast
   let LW = 1600, LH = 900, f = 500, cx0 = 800, cy0 = 450;
   let pitch = 0.9, sp = 0, cp = 1, ey = 0;
   let pitchNow = 0.9;
@@ -54,7 +58,7 @@ export function createFirstPerson(x) {
   function setup(run, now, a, st) {
     LW = a.LW; LH = a.LH;
     const portrait = LH > LW * 1.2;
-    f = Math.min(LW * (portrait ? 0.62 : 0.58), LH * 0.72);
+    f = Math.min(LW * (portrait ? 0.5 : 0.58), LH * 0.72);
     // pitch: look up the ladder; look down while falling
     let target = portrait ? 0.82 : 0.9;
     if (run.mode === 'falling') target = run.safe ? 0.55 : -0.9;
@@ -69,7 +73,7 @@ export function createFirstPerson(x) {
   }
 
   // ---------- scenery ----------
-  function ground(f01, dh) {
+  function ground(f01, dh, footing = true) {
     // horizon: where a level line of sight lands on screen
     const hy = cy0 + f * Math.tan(pitch);
     if (hy > LH + 10) return;
@@ -79,6 +83,7 @@ export function createFirstPerson(x) {
     g.addColorStop(0, `rgb(${Math.round(lerp(184, 42, dark))},${Math.round(lerp(121, 28, dark))},${Math.round(lerp(78, 38, dark))})`);
     g.addColorStop(1, near > 0 ? '#c88a58' : `rgb(${Math.round(lerp(107, 18, dark))},${Math.round(lerp(62, 12, dark))},${Math.round(lerp(42, 20, dark))})`);
     x.fillStyle = g; x.fillRect(0, Math.max(0, hy), LW, LH - Math.max(0, hy) + 10);
+    if (!footing) return;
     // concrete footing under the mast
     x.fillStyle = '#6d6a72';
     quad([[-W - 0.6, 0.02, -1.2], [W + 0.6, 0.02, -1.2], [W + 0.6, 0.02, D + 0.6], [-W - 0.6, 0.02, D + 0.6]]);
@@ -104,7 +109,8 @@ export function createFirstPerson(x) {
   }
 
   // ---------- the mast ----------
-  function tower(run, now, dh) {
+  function tower(run, now, dh, gl) {
+    if (gl) return labels();
     const lo = Math.max(0, Math.floor(ey - 3)), hi = Math.min(TOP + OFF + 0.5, ey + 70);
     const fade = (y) => clamp(1.15 - (y - ey) / 70, 0.15);
     x.lineCap = 'butt';
@@ -174,6 +180,18 @@ export function createFirstPerson(x) {
     }
   }
 
+  // with the 3D mast: only the height signs next to its aviation lights
+  function labels() {
+    for (let m = 50; m <= TOP; m += 50) {
+      const y = m + OFF;
+      if (y < ey - 4 || y > ey + 80) continue;
+      const p = project(W, y, -0.05);
+      if (!p) continue;
+      x.fillStyle = 'rgba(255,255,255,.55)'; x.font = `bold ${Math.round(clamp(0.28 * f / p[2], 11, 40))}px system-ui, sans-serif`; x.textAlign = 'left';
+      x.fillText(m + ' m', p[0] + Math.max(10, 0.2 * f / p[2]), p[1] + 5);
+    }
+  }
+
   function recordRing(record) {
     if (record <= 3 || record >= TOP) return;
     const y = record + OFF;
@@ -205,7 +223,7 @@ export function createFirstPerson(x) {
       const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
       const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
       const next = k === 1 && run.mode === 'climb';
-      const hw = 0.13, z0 = -0.16; // front face of the grip
+      const hw = dims.HL / 2 * K, z0 = -0.2 * K; // grip half length and centre (side3d: HZ - LZ)
       const q = project(X, y, z0), qa = project(X - hw, y, z0), qb = project(X + hw, y, z0);
       if (!q || !qa || !qb) continue;
       const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
@@ -326,7 +344,7 @@ export function createFirstPerson(x) {
   // ---------- your hands ----------
   // Hand over hand: one glove on the hold just grabbed, the other on the hold below it.
   // The held bars are drawn here, right under the gloves, so the hands really close round them.
-  const HW = 0.13, Z0 = -0.16; // grip half length and front face, same as holds()
+  const HW = dims.HL / 2 * K, Z0 = -0.2 * K; // grip half length and centre, same as holds()
   function heldBar(run, now, i) {
     if (i < 1 || i > TOP) return null;
     const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, X = sd * HX, y = i + OFF;
@@ -432,15 +450,19 @@ export function createFirstPerson(x) {
     x.restore();
   }
 
+  /** a.gl: draw the mast in 3D (the side view's model); a.back is then the 2D layer behind it */
   function draw(run, now, st, a) {
     setup(run, now, a, st);
     const f01 = clamp(a.dh / TOP);
-    ground(f01, a.dh);
+    if (a.gl) {
+      x = a.back; ground(f01, a.dh, false); x = front;
+      a.gl({ K, ey, camZ: CAMZ, pitch, roll: a.sway * 4, f: f * a.px, cx: cx0 * a.px, cy: cy0 * a.px, near: NEAR });
+    } else ground(f01, a.dh);
     clouds(a.dh, now);
     x.save();
     // gusts tilt your head
     x.translate(cx0, cy0); x.rotate(a.sway * 4); x.translate(-cx0, -cy0);
-    tower(run, now, a.dh);
+    tower(run, now, a.dh, !!a.gl);
     recordRing(st.record);
     holds(run, now, a.flash);
     warnings(run, now, a.flash);

@@ -5,6 +5,7 @@
 // old 2D side view put it.
 
 import * as THREE from '../vendor/three.module.min.js';
+import { loadGLB } from './glb.js';
 
 const DCAM = 16; // metres from the camera to the ladder
 const OX = 6.5, OY = -3.5; // camera sits off to the right and a bit low, so you see the mast's side and depth
@@ -31,8 +32,10 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const sun = new THREE.DirectionalLight(0xffb070, 2.4);
   sun.position.set(10, 5, 9);
   const rim = new THREE.DirectionalLight(0xffd8b0, 1.2);
-  rim.position.set(-6, 4, -12);
+  rim.position.set(12, 2.5, -14); // back light from the setting sun, which the sky draws to the right behind the tower
   scene.add(hemi, sun, sun.target, rim);
+  // the climber is drawn in a second pass (layer 1) on top of the world, so the sand never buries his feet
+  for (const l of [hemi, sun, rim]) l.layers.enable(1);
 
   // ---------- helpers ----------
   const Y = new THREE.Vector3(0, 1, 0);
@@ -90,7 +93,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       members.push(beam([q[0], a, q[1]], [p[0], b, p[1]], 0.14));
     }
   }
-  instanced(box, steel, members);
+  const builtin = []; // the code-built mast; hidden once models/mast.glb has loaded
+  builtin.push(instanced(box, steel, members));
 
   // ladder on the front face, a bit proud of it
   const LZ = 0.12;
@@ -98,14 +102,14 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   for (let m = 1; m < YT; m++) ladder.push(beam([-LADm, m, LZ], [LADm, m, LZ], 0.09));
   // standoffs tying the ladder to the face every 4 m
   for (let m = 2; m < YT; m += 4) for (const sx of [-1, 1]) ladder.push(beam([sx * LADm, m, 0], [sx * LADm, m, LZ], 0.1));
-  instanced(cyl, ladderMat, ladder.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5))));
+  builtin.push(instanced(cyl, ladderMat, ladder.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5)))));
 
   // aviation lights every 50 m on all four legs
   const lampOn = new THREE.Color(0xff3a30), lampOff = new THREE.Color(0x3a0808);
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x400808, emissive: lampOn, emissiveIntensity: 2, fog: false });
   const lamps = [];
   for (let m = 50; m <= TOP; m += 50) for (const [lx, lz] of legs) lamps.push(new THREE.Matrix4().compose(new THREE.Vector3(lx, m + OFF, lz + (lz === 0 ? 0.25 : -0.25)), new THREE.Quaternion(), new THREE.Vector3(0.22, 0.22, 0.22)));
-  instanced(ball, lampMat, lamps);
+  builtin.push(instanced(ball, lampMat, lamps));
 
   // guy wires out to the sides
   const wirePts = [];
@@ -115,7 +119,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
 
   // the top: platform with railing, antenna and beacon
   const platMat = new THREE.MeshStandardMaterial({ color: 0x8a8292, metalness: 0.25, roughness: 0.6, fog: false });
-  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); scene.add(plat);
+  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); scene.add(plat); builtin.push(plat);
   const rail = [];
   const px = HWm + 1.1, pz0 = ZC - DZ / 2 - 1.1, pz1 = ZC + DZ / 2 + 1.1;
   for (let t = -px; t <= px + 0.01; t += 0.66) { rail.push(beam([t, YT, pz1], [t, YT + 1, pz1], 0.07)); rail.push(beam([t, YT, pz0], [t, YT + 1, pz0], 0.07)); }
@@ -124,8 +128,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   for (const sx of [-1, 1]) rail.push(beam([sx * px, YT + 1, pz0], [sx * px, YT + 1, pz1], 0.08));
   rail.push(beam([0, YT, ZC], [0, YT + 8.4, ZC], 0.3));
   for (let k = 0; k < 4; k++) { const yy = YT + 1.8 + k * 1.55, hw = 0.9 - k * 0.13; rail.push(beam([-hw, yy, ZC], [hw, yy, ZC], 0.09), beam([0, yy, ZC - hw], [0, yy, ZC + hw], 0.09)); }
-  instanced(box, platMat, rail);
-  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); scene.add(beacon);
+  builtin.push(instanced(box, platMat, rail));
+  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); scene.add(beacon); builtin.push(beacon);
 
   // ---------- ground ----------
   const sandTex = canvasTex(256, 256, (g, w, h) => {
@@ -140,7 +144,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   groundMat.depthWrite = false; ground.renderOrder = -1;
   const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8a92, roughness: 0.9 });
   const foot = legs.map(([lx, lz]) => new THREE.Matrix4().compose(new THREE.Vector3(lx, 0.25, lz), new THREE.Quaternion(), new THREE.Vector3(1.5, 0.5, 1.5)));
-  instanced(box, concrete, foot);
+  builtin.push(instanced(box, concrete, foot));
   // fence around the compound
   const fence = [], FX = 14, FZ0 = ZC - 12, FZ1 = ZC + 12;
   // (no fence on the near side: it would stand between the camera and the climber)
@@ -156,7 +160,24 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const wall = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0xa09aa6, roughness: 0.8 })); wall.scale.set(3, 1.8, 2.4); wall.position.y = 0.9;
   const roof = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x5c5860, roughness: 0.7 })); roof.scale.set(3.4, 0.2, 2.8); roof.position.y = 1.9;
   const door = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x2a2830 })); door.scale.set(0.7, 1.3, 0.05); door.position.set(0.5, 0.65, 1.22);
+  // the red-and-white mast modelled in Blender (models/mast.blend), same size and place as the
+  // code-built one above. If it can't load (old cache, offline first run) the code-built mast stays.
+  loadGLB(THREE, new URL('../models/mast.glb', import.meta.url)).then((model) => {
+    const m = model.userData.materials;
+    for (const mat of Object.values(m)) mat.fog = false; // like the code-built mast: never fades into the haze
+    model.traverse((o) => { if (o.isMesh && o.material === m.Mast_Lamp) o.material = lampMat; }); // keep the blinking
+    scene.add(model);
+    for (const o of builtin) o.visible = false;
+  }).catch((err) => console.warn('mast.glb not loaded, using the built-in mast:', err));
+
   hut.add(wall, roof, door); hut.position.set(9, 0, ZC - 3); scene.add(hut);
+
+  // the sandy ground modelled in Blender (models/ground.glb): dunes, drifts against the footings,
+  // tyre tracks, rocks and scrub. It replaces the flat disc above; if it can't load, the disc stays.
+  loadGLB(THREE, new URL('../models/ground.glb', import.meta.url)).then((model) => {
+    scene.add(model);
+    ground.visible = false;
+  }).catch((err) => console.warn('ground.glb not loaded, using the flat ground:', err));
 
   // ---------- holds ----------
   const tapeTex = canvasTex(64, 32, (g, w, h) => {
@@ -232,14 +253,74 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const geoOf = { cyl, ball, dome, box };
   function take(kind, color) {
     const p = pools[kind];
-    if (used[kind] >= p.length) { const m = new THREE.Mesh(geoOf[kind], matFor(color)); scene.add(m); p.push(m); }
+    if (used[kind] >= p.length) { const m = new THREE.Mesh(geoOf[kind], matFor(color)); m.layers.set(1); scene.add(m); p.push(m); }
     const m = p[used[kind]++];
     m.material = matFor(color); m.visible = true; m.rotation.set(0, 0, 0);
     return m;
   }
+  // the modelled climber (models/climber.glb): one part per bone, placed on the joints the 2D code
+  // records (see pose3d in render.js). Until it loads, or if it can't, the stick figure below is used.
+  let hero = null;
+  const L0 = 78 / RUNG; // torso length the model was built at (shoulders to hips in the 2D drawing)
+  loadGLB(THREE, new URL('../models/climber.glb', import.meta.url)).then((model) => {
+    const part = (n) => {
+      const o = model.getObjectByName(n).clone();
+      o.matrixAutoUpdate = false; o.visible = false; o.traverse((c) => c.layers.set(1)); scene.add(o);
+      return o;
+    };
+    const two = (n) => [part(n), part(n)];
+    hero = {
+      torso: part('Climber_Torso'), head: part('Climber_Head'),
+      upper: two('Climber_UpperArm'), fore: two('Climber_Forearm'), glove: two('Climber_Glove'),
+      thigh: two('Climber_Thigh'), shin: two('Climber_Shin'), boot: two('Climber_Boot'),
+      jj: [0, 1, 2, 3].map(() => part('Climber_JointJacket')), jp: [0, 1, 2, 3].map(() => part('Climber_JointPants')),
+    };
+    hero.all = [hero.torso, hero.head, ...hero.upper, ...hero.fore, ...hero.glove, ...hero.thigh, ...hero.shin, ...hero.boot, ...hero.jj, ...hero.jp];
+  }).catch((err) => console.warn('climber.glb not loaded, using the stick figure:', err));
+
+  const vA = new THREE.Vector3(), vB = new THREE.Vector3(), bx = new THREE.Vector3(), by = new THREE.Vector3(), bz = new THREE.Vector3();
+  const BACK = new THREE.Vector3(0, 0, 1);
+  /** put part o at p with its +Y along dir, stretched to len; s scales the other two axes, mx = -1 mirrors it */
+  function place(o, p, dir, len, s = 1, mx = 1) {
+    by.copy(dir).normalize();
+    bx.crossVectors(by, BACK); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize();
+    bz.crossVectors(bx, by);
+    o.matrix.makeBasis(bx.multiplyScalar(s * mx), by.multiplyScalar(len), bz.multiplyScalar(s));
+    o.matrix.setPosition(p.x, p.y, p.z);
+    o.matrixWorldNeedsUpdate = true; o.visible = true;
+  }
+  function putBall(o, p, r) { o.matrix.makeScale(r, r, r).setPosition(p.x, p.y, p.z); o.matrixWorldNeedsUpdate = true; o.visible = true; }
+  const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  function setHero(ps) {
+    if (!ps) { for (const o of hero.all) o.visible = false; return; }
+    const pel = V(ps.pelvis), neck = V(ps.neck);
+    const up = vA.subVectors(neck, pel);
+    place(hero.torso, pel, up, up.length() / L0);
+    place(hero.head, neck, up, 1);
+    const right = vB.subVectors(V(ps.shR), V(ps.shL));
+    [['shL', 'elL', 'hL'], ['shR', 'elR', 'hR']].forEach(([s, e, h], i) => {
+      const S = V(ps[s]), E = V(ps[e]), H = V(ps[h]);
+      const fd = H.clone().sub(E), wrist = H.clone().addScaledVector(fd.clone().normalize(), -0.2);
+      place(hero.upper[i], S, E.clone().sub(S), S.distanceTo(E));
+      place(hero.fore[i], E, wrist.clone().sub(E), E.distanceTo(wrist));
+      place(hero.glove[i], wrist, fd, 1, 1, i === 0 ? 1 : -1); // thumbs towards the body
+      putBall(hero.jj[i * 2], S, 0.17); putBall(hero.jj[i * 2 + 1], E, 0.135);
+    });
+    [['hipA', 'kneeA', 'footA'], ['hipB', 'kneeB', 'footB']].forEach(([hp, k, f], i) => {
+      const P = V(ps[hp]), K = V(ps[k]), F = V(ps[f]);
+      const mx = P.clone().sub(pel).dot(right) < 0 ? -1 : 1; // pocket on the outside of each leg
+      place(hero.thigh[i], P, K.clone().sub(P), P.distanceTo(K), 1, mx);
+      place(hero.shin[i], K, F.clone().sub(K), K.distanceTo(F), 1, mx);
+      place(hero.boot[i], F, K.clone().sub(F), 1, 1, mx);
+      putBall(hero.jp[i * 2], P, 0.215); putBall(hero.jp[i * 2 + 1], K, 0.175);
+    });
+  }
+
   function setRig(shapes) {
     for (const k in used) used[k] = 0;
-    for (const s of shapes) {
+    const pose = hero && shapes.find((s) => s.t === 'pose');
+    if (hero) setHero(pose);
+    for (const s of pose ? [] : shapes) {
       if (s.t === 'seg') {
         const m = take('cyl', s.color);
         tmpD.set(s.b[0] - s.a[0], s.b[1] - s.a[1], s.b[2] - s.a[2]);
@@ -291,7 +372,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     hemi.intensity = 2.4 - night * 0.9 + flash * 4;
     sun.color.copy(mixC(0xffb070, 0x9fb0ff, night));
     sun.intensity = 3.2 - night * 2.2;
-    rim.color.copy(sun.color); rim.intensity = 1.4 - night * 0.6;
+    const sunUp = Math.max(0, 1 - f / 0.6); // same timing as the sun in the sky (render.js)
+    rim.color.copy(mixC(0xffa060, sun.color.getHex(), 1 - sunUp)); rim.intensity = 1.2 - night * 0.4 + sunUp * 1.6;
     scene.fog.color.copy(mixC(0xc08860, 0x2a1c26, Math.min(1, f * 1.6)));
 
     const blink = (now % 1500) < 900;
@@ -299,7 +381,10 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
 
     setHolds(holds, now);
     setRig(shapes);
-    renderer.render(scene, camera);
+    camera.layers.set(0); renderer.render(scene, camera);
+    renderer.autoClear = false; renderer.clearDepth();
+    camera.layers.set(1); renderer.render(scene, camera);
+    renderer.autoClear = true; camera.layers.set(0);
   }
 
   const pv = new THREE.Vector3();

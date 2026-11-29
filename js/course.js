@@ -1,0 +1,67 @@
+// The tower: one fixed course, the same every attempt, so it can be learned.
+// Hold i sits at i metres (1..TOP). sides[i] is 'L' or 'R'.
+// events[i] fires the moment you arrive at hold i.
+
+export const TOP = 600;
+
+export const ZONES = [
+  { from: 0,   name: 'The Base',  look: 6, sw: 0.78, gap: [26, 40], ev: { slip: 3, rust: 2 } },
+  { from: 120, name: 'Rust Belt', look: 5, sw: 0.62, gap: [16, 28], ev: { slip: 2, rust: 4 } },
+  { from: 260, name: 'Crosswind', look: 4, sw: 0.55, gap: [13, 22], ev: { slip: 2, rust: 2, gust: 5 } },
+  { from: 400, name: 'Vultures',  look: 4, sw: 0.5,  gap: [11, 19], ev: { slip: 2, rust: 2, gust: 2, bird: 5 } },
+  { from: 520, name: 'The Storm', look: 2, sw: 0.5,  gap: [8, 14],  ev: { slip: 3, rust: 2, gust: 3, bird: 3 } },
+];
+
+export function zoneAt(h) {
+  let z = 0;
+  for (let i = 0; i < ZONES.length; i++) if (h >= ZONES[i].from) z = i;
+  return z;
+}
+
+function mulberry32(a) {
+  return () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function pick(rnd, weights) {
+  const entries = Object.entries(weights);
+  let sum = 0; for (const [, w] of entries) sum += w;
+  let r = rnd() * sum;
+  for (const [k, w] of entries) { if ((r -= w) < 0) return k; }
+  return entries[0][0];
+}
+
+/** Time to react to an event, in ms. Shrinks the higher you are. */
+export function eventWindow(i, type) {
+  const base = 1150 - 520 * (i / TOP);
+  if (type === 'gust') return base * 1.9;
+  if (type === 'bird') return base * 1.25;
+  return base;
+}
+
+export function gustPresses(i) { return 3 + Math.floor(i / 160); }
+
+export function buildCourse(seed = 600) {
+  const rnd = mulberry32(seed);
+  const sides = new Array(TOP + 1).fill('L');
+  let s = 'R';
+  for (let i = 1; i <= TOP; i++) {
+    const z = ZONES[zoneAt(i)];
+    if (i > 1 && rnd() < z.sw) s = s === 'L' ? 'R' : 'L';
+    sides[i] = s;
+  }
+  const events = new Array(TOP + 1).fill(null);
+  let i = 18;
+  while (i < TOP - 3) {
+    const z = ZONES[zoneAt(i)];
+    const type = pick(rnd, z.ev);
+    const side = rnd() < 0.5 ? 'L' : 'R';
+    events[i] = { type, side };
+    i += z.gap[0] + Math.floor(rnd() * (z.gap[1] - z.gap[0] + 1));
+  }
+  return { sides, events, top: TOP };
+}

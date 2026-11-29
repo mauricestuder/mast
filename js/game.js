@@ -1,0 +1,114 @@
+// Rules of a run. No DOM here, so tools/verify.mjs can play it headless.
+// Keys: 'L', 'R', 'U' (catch), 'D' (grab lower).
+
+import { eventWindow, gustPresses } from './course.js';
+
+const GRACE = 90; // ms: a press of the wrong key right as an event starts is forgiven
+
+export const SAFE_DROP = 5; // safe mode: a mistake costs this many holds
+
+export function newRun(course, start = 0, practice = false, safe = false) {
+  return {
+    course, h: start, start, practice, safe, slips: 0,
+    mode: 'climb', // climb | event | falling | down | won
+    ev: null, done: new Set(), t0: null, time: 0,
+    presses: [], fall: null, cause: '', maxH: start, lastSide: 'R',
+  };
+}
+
+function need(type, side) {
+  if (type === 'slip') return 'U';
+  if (type === 'rust') return 'D';
+  return side === 'L' ? 'R' : 'L'; // gust/bird: lean away from it
+}
+
+function startEvent(run, now) {
+  const e = run.course.events[run.h];
+  if (!e || run.done.has(run.h)) return false;
+  run.mode = 'event';
+  run.ev = {
+    i: run.h, type: e.type, side: e.side, need: need(e.type, e.side),
+    count: e.type === 'gust' ? gustPresses(run.h) : 1, got: 0,
+    t0: now, window: eventWindow(run.h, e.type),
+  };
+  return true;
+}
+
+function startFall(run, now, cause) {
+  const to = run.safe ? Math.max(run.start, run.h - SAFE_DROP) : run.practice ? run.start : 0;
+  run.mode = 'falling';
+  run.cause = cause;
+  run.fall = { from: run.h, to, t0: now, dur: run.safe ? 420 : 650 + (run.h - to) * 1.7 };
+  run.ev = null;
+  return 'fall';
+}
+
+/** Returns what happened: ignore | grab | event | progress | save | fall | win */
+export function press(run, key, now) {
+  if (run.mode === 'climb') {
+    if (key === 'U' || key === 'D') return 'ignore';
+    if (run.t0 === null) run.t0 = now;
+    const want = run.course.sides[run.h + 1];
+    if (key !== want) return startFall(run, now, 'wrong');
+    run.h++;
+    run.lastSide = key;
+    if (run.h > run.maxH) run.maxH = run.h;
+    run.presses.push(now);
+    if (run.presses.length > 40) run.presses.shift();
+    if (run.h >= run.course.top) {
+      run.mode = 'won';
+      run.time = now - run.t0;
+      return 'win';
+    }
+    return startEvent(run, now) ? 'event' : 'grab';
+  }
+  if (run.mode === 'event') {
+    const ev = run.ev;
+    if (key !== ev.need) {
+      if (now - ev.t0 < GRACE) return 'ignore';
+      if ((ev.type === 'slip' || ev.type === 'rust') && key === run.course.sides[run.h + 1] && now - ev.t0 < GRACE * 2) return 'ignore';
+      return startFall(run, now, ev.type);
+    }
+    ev.got++;
+    if (ev.got < ev.count) return 'progress';
+    if (ev.type === 'slip') run.h = Math.max(run.start, run.h - 2);
+    if (ev.type === 'rust') run.h = Math.max(run.start, run.h - 1);
+    run.done.add(ev.i);
+    run.lastEv = ev;
+    run.ev = null;
+    run.mode = 'climb';
+    return 'save';
+  }
+  return 'ignore';
+}
+
+/** Advance timers. Returns 'fall' when an event ran out, 'down' when a fall ends,
+ *  'caught' when a safe-mode slide ends and the climb goes on. */
+export function update(run, now) {
+  if (run.mode === 'event' && now - run.ev.t0 > run.ev.window) return startFall(run, now, run.ev.type);
+  if (run.mode === 'falling' && now - run.fall.t0 >= run.fall.dur) {
+    if (run.safe) {
+      run.h = run.fall.to;
+      run.slips++;
+      run.mode = 'climb';
+      return 'caught';
+    }
+    run.mode = 'down';
+    return 'down';
+  }
+  return null;
+}
+
+/** Holds per second over the last second. */
+export function speed(run, now) {
+  let n = 0;
+  for (const t of run.presses) if (now - t < 1000) n++;
+  return n;
+}
+
+/** Height shown on screen while falling (accelerating drop). */
+export function fallHeight(run, now) {
+  const f = run.fall;
+  const p = Math.min(1, (now - f.t0) / f.dur);
+  return f.from + (f.to - f.from) * p * p;
+}

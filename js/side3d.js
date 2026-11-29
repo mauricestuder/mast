@@ -1,0 +1,314 @@
+// 3D side view: the mast, its holds, the ground and the climber as real 3D geometry
+// (Three.js, bundled in ../vendor so the game still works offline).
+// The 2D layers around it (sky, clouds, warnings, particles, HUD) keep working because
+// the camera is solved every frame so the ladder plane (z = 0) lands exactly where the
+// old 2D side view put it.
+
+import * as THREE from '../vendor/three.module.min.js';
+
+const DCAM = 16; // metres from the camera to the ladder
+const OX = 6.5, OY = -3.5; // camera sits off to the right and a bit low, so you see the mast's side and depth
+
+export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+  } catch { return null; }
+  renderer.setClearColor(0x000000, 0);
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const HWm = HW / RUNG, LADm = LAD / RUNG, HXm = HOLDX / RUNG;
+  const DZ = HWm * 1.6;        // depth of the mast (front face at z = 0)
+  const YT = TOP + OFF + 0.5;  // top platform
+  const ZC = -DZ / 2;          // centre of the mast
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.5, 3000);
+  scene.fog = new THREE.Fog(0xb8794e, 40, 260);
+
+  // ---------- lights ----------
+  const hemi = new THREE.HemisphereLight(0xffc4a0, 0x7a4a30, 1.5);
+  const sun = new THREE.DirectionalLight(0xffb070, 2.4);
+  sun.position.set(10, 5, 9);
+  const rim = new THREE.DirectionalLight(0xffd8b0, 1.2);
+  rim.position.set(-6, 4, -12);
+  scene.add(hemi, sun, sun.target, rim);
+
+  // ---------- helpers ----------
+  const Y = new THREE.Vector3(0, 1, 0);
+  const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpD = new THREE.Vector3();
+  function beam(a, b, w, d = w) {
+    tmpD.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const len = tmpD.length();
+    tmpQ.setFromUnitVectors(Y, tmpD.normalize());
+    tmpP.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+    tmpS.set(w, len, d);
+    return new THREE.Matrix4().compose(tmpP.clone(), tmpQ.clone(), tmpS.clone());
+  }
+  function instanced(geo, mat, mats) {
+    const m = new THREE.InstancedMesh(geo, mat, mats.length);
+    mats.forEach((mm, i) => m.setMatrixAt(i, mm));
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+    scene.add(m);
+    return m;
+  }
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  const cyl = new THREE.CylinderGeometry(1, 1, 1, 14);
+  const ball = new THREE.SphereGeometry(1, 18, 12);
+  const dome = new THREE.SphereGeometry(1, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const cylX = new THREE.CylinderGeometry(1, 1, 1, 20).rotateZ(Math.PI / 2);
+  const cone = new THREE.ConeGeometry(1, 1, 8).rotateX(Math.PI);
+
+  function canvasTex(w, h, paint) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    paint(c.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    return t;
+  }
+  const rnd = (k) => { const s = Math.sin(k * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
+
+  // ---------- the mast ----------
+  // galvanised steel, weathered: a subtle streaky texture so the beams aren't flat
+  const steelTex = canvasTex(64, 256, (g, w, h) => {
+    g.fillStyle = '#8a8792'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${rnd(i) > 0.7 ? '120,60,30' : '40,36,48'},${0.08 + rnd(i + 1) * 0.15})`; g.fillRect(rnd(i + 2) * w, rnd(i + 3) * h, 2 + rnd(i + 4) * 6, 10 + rnd(i + 5) * 40); }
+  });
+  const steel = new THREE.MeshStandardMaterial({ color: 0x9a92a4, map: steelTex, metalness: 0.25, roughness: 0.6, fog: false });
+  const ladderMat = new THREE.MeshStandardMaterial({ color: 0xb0a6b6, metalness: 0.3, roughness: 0.45, fog: false });
+
+  const legs = [[-HWm, 0], [HWm, 0], [-HWm, -DZ], [HWm, -DZ]];
+  const members = [];
+  for (const [lx, lz] of legs) members.push(beam([lx, 0, lz], [lx, YT, lz], 0.34));
+  for (let m = 0; m < YT - 0.5; m += 4) {
+    const a = m, b = Math.min(m + 4, YT);
+    // four faces: [x0,z0] -> [x1,z1]
+    for (const [p, q] of [[legs[0], legs[1]], [legs[2], legs[3]], [legs[0], legs[2]], [legs[1], legs[3]]]) {
+      members.push(beam([p[0], a, p[1]], [q[0], a, q[1]], 0.2));
+      members.push(beam([p[0], a, p[1]], [q[0], b, q[1]], 0.14));
+      members.push(beam([q[0], a, q[1]], [p[0], b, p[1]], 0.14));
+    }
+  }
+  instanced(box, steel, members);
+
+  // ladder on the front face, a bit proud of it
+  const LZ = 0.12;
+  const ladder = [beam([-LADm, 0, LZ], [-LADm, YT, LZ], 0.14, 0.2), beam([LADm, 0, LZ], [LADm, YT, LZ], 0.14, 0.2)];
+  for (let m = 1; m < YT; m++) ladder.push(beam([-LADm, m, LZ], [LADm, m, LZ], 0.09));
+  // standoffs tying the ladder to the face every 4 m
+  for (let m = 2; m < YT; m += 4) for (const sx of [-1, 1]) ladder.push(beam([sx * LADm, m, 0], [sx * LADm, m, LZ], 0.1));
+  instanced(cyl, ladderMat, ladder.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5))));
+
+  // aviation lights every 50 m on all four legs
+  const lampOn = new THREE.Color(0xff3a30), lampOff = new THREE.Color(0x3a0808);
+  const lampMat = new THREE.MeshStandardMaterial({ color: 0x400808, emissive: lampOn, emissiveIntensity: 2, fog: false });
+  const lamps = [];
+  for (let m = 50; m <= TOP; m += 50) for (const [lx, lz] of legs) lamps.push(new THREE.Matrix4().compose(new THREE.Vector3(lx, m + OFF, lz + (lz === 0 ? 0.25 : -0.25)), new THREE.Quaternion(), new THREE.Vector3(0.22, 0.22, 0.22)));
+  instanced(ball, lampMat, lamps);
+
+  // guy wires out to the sides
+  const wirePts = [];
+  for (const m of [90, 230, 380, 530]) for (const [lx, lz] of legs) wirePts.push(lx, m, lz, Math.sign(lx) * (HWm + m * 0.8), 0, lz);
+  const wireGeo = new THREE.BufferGeometry(); wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePts, 3));
+  scene.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x2a1f2e, transparent: true, opacity: 0.55, fog: false })));
+
+  // the top: platform with railing, antenna and beacon
+  const platMat = new THREE.MeshStandardMaterial({ color: 0x8a8292, metalness: 0.25, roughness: 0.6, fog: false });
+  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); scene.add(plat);
+  const rail = [];
+  const px = HWm + 1.1, pz0 = ZC - DZ / 2 - 1.1, pz1 = ZC + DZ / 2 + 1.1;
+  for (let t = -px; t <= px + 0.01; t += 0.66) { rail.push(beam([t, YT, pz1], [t, YT + 1, pz1], 0.07)); rail.push(beam([t, YT, pz0], [t, YT + 1, pz0], 0.07)); }
+  for (let t = pz0; t <= pz1 + 0.01; t += 0.66) for (const sx of [-1, 1]) rail.push(beam([sx * px, YT, t], [sx * px, YT + 1, t], 0.07));
+  rail.push(beam([-px, YT + 1, pz1], [px, YT + 1, pz1], 0.08), beam([-px, YT + 1, pz0], [px, YT + 1, pz0], 0.08));
+  for (const sx of [-1, 1]) rail.push(beam([sx * px, YT + 1, pz0], [sx * px, YT + 1, pz1], 0.08));
+  rail.push(beam([0, YT, ZC], [0, YT + 8.4, ZC], 0.3));
+  for (let k = 0; k < 4; k++) { const yy = YT + 1.8 + k * 1.55, hw = 0.9 - k * 0.13; rail.push(beam([-hw, yy, ZC], [hw, yy, ZC], 0.09), beam([0, yy, ZC - hw], [0, yy, ZC + hw], 0.09)); }
+  instanced(box, platMat, rail);
+  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); scene.add(beacon);
+
+  // ---------- ground ----------
+  const sandTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = '#c88a58'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(${rnd(i) > 0.5 ? '90,50,30' : '240,200,150'},${0.06 + rnd(i + 7) * 0.12})`; g.fillRect(rnd(i + 1) * w, rnd(i + 2) * h, 3 + rnd(i + 3) * 18, 2 + rnd(i + 4) * 3); }
+  });
+  sandTex.repeat.set(30, 30);
+  const groundMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: sandTex, roughness: 1 });
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(400, 64).rotateX(-Math.PI / 2), groundMat);
+  ground.position.set(0, 0, ZC); scene.add(ground);
+  // like the 2D view, the ground is a backdrop: drawn first, never hides the climber's feet
+  groundMat.depthWrite = false; ground.renderOrder = -1;
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8a92, roughness: 0.9 });
+  const foot = legs.map(([lx, lz]) => new THREE.Matrix4().compose(new THREE.Vector3(lx, 0.25, lz), new THREE.Quaternion(), new THREE.Vector3(1.5, 0.5, 1.5)));
+  instanced(box, concrete, foot);
+  // fence around the compound
+  const fence = [], FX = 14, FZ0 = ZC - 12, FZ1 = ZC + 12;
+  // (no fence on the near side: it would stand between the camera and the climber)
+  for (let t = -FX; t <= FX + 0.01; t += 1.4) fence.push(beam([t, 0, FZ0], [t, 1.1, FZ0], 0.07));
+  for (let t = FZ0; t <= FZ1 + 0.01; t += 1.4) for (const sx of [-1, 1]) fence.push(beam([sx * FX, 0, t], [sx * FX, 1.1, t], 0.07));
+  for (const hy of [0.5, 1.05]) {
+    fence.push(beam([-FX, hy, FZ0], [FX, hy, FZ0], 0.04));
+    for (const sx of [-1, 1]) fence.push(beam([sx * FX, hy, FZ0], [sx * FX, hy, FZ1], 0.04));
+  }
+  instanced(box, new THREE.MeshStandardMaterial({ color: 0x4a3c3c, roughness: 0.8 }), fence);
+  // equipment hut
+  const hut = new THREE.Group();
+  const wall = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0xa09aa6, roughness: 0.8 })); wall.scale.set(3, 1.8, 2.4); wall.position.y = 0.9;
+  const roof = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x5c5860, roughness: 0.7 })); roof.scale.set(3.4, 0.2, 2.8); roof.position.y = 1.9;
+  const door = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x2a2830 })); door.scale.set(0.7, 1.3, 0.05); door.position.set(0.5, 0.65, 1.22);
+  hut.add(wall, roof, door); hut.position.set(9, 0, ZC - 3); scene.add(hut);
+
+  // ---------- holds ----------
+  const tapeTex = canvasTex(64, 32, (g, w, h) => {
+    g.fillStyle = '#3ee08a'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(0,70,35,.55)'; g.lineWidth = 4;
+    for (let s = -h; s < w + h; s += 12) { g.beginPath(); g.moveTo(s, h); g.lineTo(s + h, 0); g.stroke(); }
+  });
+  tapeTex.repeat.set(3, 1);
+  const rustTex = canvasTex(128, 64, (g, w, h) => {
+    g.fillStyle = '#8a4422'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) { g.fillStyle = rnd(i) > 0.5 ? 'rgba(40,14,4,.6)' : 'rgba(230,130,70,.5)'; g.beginPath(); g.ellipse(rnd(i + 1) * w, rnd(i + 2) * h, 1 + rnd(i + 3) * 5, 1 + rnd(i + 4) * 3, 0, 0, 7); g.fill(); }
+    g.strokeStyle = '#ffb070'; g.lineWidth = 3; g.beginPath(); g.moveTo(w * 0.4, 0); g.lineTo(w * 0.5, h * 0.55); g.lineTo(w * 0.6, h * 0.4); g.lineTo(w * 0.66, h); g.stroke();
+  });
+  const frostTex = canvasTex(128, 64, (g, w, h) => {
+    g.fillStyle = '#a8e6ff'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 80; i++) { g.fillStyle = `rgba(255,255,255,${0.3 + rnd(i) * 0.6})`; g.beginPath(); g.arc(rnd(i + 1) * w, rnd(i + 2) * h * 0.6, 1 + rnd(i + 3) * 3, 0, 7); g.fill(); }
+  });
+  function holdMats() {
+    return {
+      steel: new THREE.MeshStandardMaterial({ color: 0xe8eef4, metalness: 0.35, roughness: 0.25, transparent: true }),
+      rust: new THREE.MeshStandardMaterial({ color: 0xffffff, map: rustTex, metalness: 0.2, roughness: 0.95, transparent: true }),
+      ice: new THREE.MeshStandardMaterial({ color: 0xffffff, map: frostTex, metalness: 0, roughness: 0.08, emissive: 0x1a6aa0, emissiveIntensity: 0.35, transparent: true }),
+      tape: new THREE.MeshStandardMaterial({ color: 0xffffff, map: tapeTex, emissive: 0x2ee07f, emissiveIntensity: 0.5, roughness: 0.7, transparent: true }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x58626e, metalness: 0.3, roughness: 0.5, transparent: true }),
+      icicle: new THREE.MeshStandardMaterial({ color: 0xe6fbff, roughness: 0.05, emissive: 0x4aa8dc, emissiveIntensity: 0.25, transparent: true, opacity: 0.9 }),
+    };
+  }
+  const HL = 44 / RUNG, HR = 8 / RUNG, HZ = 0.32;
+  const holdPool = [];
+  function makeHold() {
+    const g = new THREE.Group(), mats = holdMats();
+    const tube = new THREE.Mesh(cylX, mats.steel); tube.scale.set(HL, HR, HR);
+    const tape = new THREE.Mesh(cylX, mats.tape); tape.scale.set(HL * 0.6, HR * 1.04, HR * 1.04);
+    const collars = [-1, 1].map((e) => { const c = new THREE.Mesh(cylX, mats.dark); c.scale.set(0.12, HR * 1.25, HR * 1.25); c.position.x = e * (HL / 2 - 0.12); return c; });
+    const posts = [-1, 1].map((e) => { const p = new THREE.Mesh(box, mats.dark); p.scale.set(0.1, 0.1, HZ - LZ); p.position.set(e * (HL / 2 - 0.12), 0, -(HZ - LZ) / 2); return p; });
+    const arm = new THREE.Mesh(box, mats.dark);
+    const icicles = [0, 1, 2, 3].map((k) => { const c = new THREE.Mesh(cone, mats.icicle); c.position.x = (k - 1.5) * HL * 0.22; return c; });
+    g.add(tube, tape, arm, ...collars, ...posts, ...icicles);
+    scene.add(g);
+    return { g, mats, tube, tape, arm, icicles };
+  }
+  function setHolds(list, now) {
+    while (holdPool.length < list.length) holdPool.push(makeHold());
+    holdPool.forEach((h, n) => {
+      const d = list[n];
+      h.g.visible = !!d;
+      if (!d) return;
+      const side = d.X < 0 ? -1 : 1;
+      h.g.position.set(d.X, d.Y, HZ);
+      h.tube.material = d.kind === 'rust' ? h.mats.rust : d.kind === 'ice' ? h.mats.ice : h.mats.steel;
+      h.tape.visible = d.next && d.kind === 'steel';
+      h.mats.tape.emissiveIntensity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(now / 110));
+      // arm from the rail to the inner end of the grip
+      const inner = d.X - side * HL / 2, ax = side * LADm;
+      h.arm.scale.set(Math.abs(inner - ax) + 0.1, 0.12, 0.12); h.arm.position.set((inner + ax) / 2 - d.X, 0, -(HZ - LZ) / 2);
+      h.icicles.forEach((c, k) => { c.visible = d.kind === 'ice'; const len = 0.25 + rnd(d.i * 4 + k) * 0.25; c.scale.set(0.06, len, 0.06); c.position.y = -HR - len / 2 + 0.03; });
+      for (const m of Object.values(h.mats)) m.opacity = d.alpha * (m === h.mats.icicle ? 0.9 : 1);
+    });
+  }
+
+  // ---------- climber (built from the 2D drawing calls, see rig.js) ----------
+  const COLORS = { '#14101a': 0x46546c, '#3d6b8a': 0x3d6b8a, '#2c5068': 0x2c5068, '#e0a321': 0xe0a321, '#ff8a1f': 0xff8a1f };
+  const matCache = new Map();
+  const matFor = (c) => {
+    if (!matCache.has(c)) {
+      const col = COLORS[c] ?? new THREE.Color(c).getHex();
+      matCache.set(c, new THREE.MeshStandardMaterial({ color: col, roughness: c === '#ff8a1f' ? 0.35 : 0.75, metalness: 0.05 }));
+    }
+    return matCache.get(c);
+  };
+  const pools = { cyl: [], ball: [], dome: [], box: [] };
+  const used = { cyl: 0, ball: 0, dome: 0, box: 0 };
+  const geoOf = { cyl, ball, dome, box };
+  function take(kind, color) {
+    const p = pools[kind];
+    if (used[kind] >= p.length) { const m = new THREE.Mesh(geoOf[kind], matFor(color)); scene.add(m); p.push(m); }
+    const m = p[used[kind]++];
+    m.material = matFor(color); m.visible = true; m.rotation.set(0, 0, 0);
+    return m;
+  }
+  function setRig(shapes) {
+    for (const k in used) used[k] = 0;
+    for (const s of shapes) {
+      if (s.t === 'seg') {
+        const m = take('cyl', s.color);
+        tmpD.set(s.b[0] - s.a[0], s.b[1] - s.a[1], s.b[2] - s.a[2]);
+        const len = tmpD.length();
+        if (len > 1e-4) m.quaternion.setFromUnitVectors(Y, tmpD.normalize());
+        m.position.set((s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, (s.a[2] + s.b[2]) / 2);
+        const r = s.r * 1.2; // a bit chunkier than the 2D stick figure
+        m.scale.set(r, len, r);
+        for (const e of [s.a, s.b]) { const j = take('ball', s.color); j.position.set(...e); j.scale.setScalar(r); }
+      } else if (s.t === 'ball') {
+        const glove = s.color === '#e0a321', head = s.color === '#14101a';
+        const m = take('ball', head ? '#3a2a22' : s.color); m.position.set(...s.c);
+        const r = s.r * (glove ? 1.35 : 1); m.scale.set(r, r, r * 0.95);
+        if (glove) m.position.z += 0.08;
+      } else if (s.t === 'dome') {
+        const m = take('dome', s.color); m.position.set(...s.c); m.scale.set(s.r, s.r, s.r); m.rotation.z = s.rot;
+      } else if (s.t === 'box') {
+        const m = take('box', s.color); m.position.set(...s.c); m.scale.set(s.w, s.h, s.d); m.rotation.z = s.rot;
+      }
+    }
+    for (const k in pools) for (let i = used[k]; i < pools[k].length; i++) pools[k][i].visible = false;
+  }
+
+  // ---------- frame ----------
+  const mixC = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), t);
+  let Wd = 1, Hd = 1;
+  function resize(w, h) { Wd = w; Hd = h; renderer.setSize(w, h, false); }
+
+  /** plane(X, Y) -> [px, py] device pixels of a point on the ladder plane, as the 2D layers draw it. */
+  function frame({ plane, f, now, flash, holds, shapes }) {
+    // solve the camera so the plane z=0 matches the 2D mapping (scale, roll and offset)
+    const o = plane(0, 0), e = plane(1, 0);
+    const vx = e[0] - o[0], vy = e[1] - o[1], k = Math.hypot(vx, vy), th = Math.atan2(vy, vx);
+    const c = Math.cos(th), s = Math.sin(th);
+    const a = (o[0] - Wd / 2) / k, b = (o[1] - Hd / 2) / k;
+    camera.aspect = Wd / Hd;
+    camera.fov = 2 * Math.atan((Hd / 2) / (k * DCAM)) * 180 / Math.PI;
+    // off-axis: move the camera by (OX, OY) in its own plane and shift the lens back,
+    // so the ladder plane still lands exactly where the 2D layers expect it
+    camera.position.set(-(a * c + b * s) + OX * c - OY * s, -a * s + b * c + OX * s + OY * c, DCAM);
+    camera.rotation.set(0, 0, th);
+    camera.setViewOffset(Wd, Hd, -k * OX, k * OY, Wd, Hd);
+    camera.updateProjectionMatrix();
+
+    // light: warm low sun at the bottom, cold moonlight up high, white flashes in the storm
+    const night = Math.min(1, Math.max(0, (f - 0.3) / 0.5));
+    hemi.color.copy(mixC(0xffc9a8, 0x47517e, night));
+    hemi.groundColor.copy(mixC(0x7a4a30, 0x141020, night));
+    hemi.intensity = 2.4 - night * 0.9 + flash * 4;
+    sun.color.copy(mixC(0xffb070, 0x9fb0ff, night));
+    sun.intensity = 3.2 - night * 2.2;
+    rim.color.copy(sun.color); rim.intensity = 1.4 - night * 0.6;
+    scene.fog.color.copy(mixC(0xc08860, 0x2a1c26, Math.min(1, f * 1.6)));
+
+    const blink = (now % 1500) < 900;
+    lampMat.emissive.copy(blink ? lampOn : lampOff);
+
+    setHolds(holds, now);
+    setRig(shapes);
+    renderer.render(scene, camera);
+  }
+
+  const pv = new THREE.Vector3();
+  /** World point -> device pixels (or null when behind the camera). */
+  function project(X, Yy, Z) {
+    pv.set(X, Yy, Z).project(camera);
+    if (pv.z > 1) return null;
+    return [(pv.x + 1) / 2 * Wd, (1 - pv.y) / 2 * Hd];
+  }
+
+  return { frame, resize, project, legs, YT, ZC, DZ };
+}

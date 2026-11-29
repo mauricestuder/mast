@@ -1,0 +1,402 @@
+// First-person view: you hang on the ladder and look up the mast.
+// A tiny hand-made 3D renderer on Canvas 2D (no library, so the game still works offline).
+// World units are metres: X across the ladder, Y up (hold i sits at i + OFF), Z away from you.
+import { grip } from './grip.js';
+import { TOP, ZONES, zoneAt } from './course.js';
+
+const OFF = 2;
+const LAD = 0.3;    // half width of the ladder
+const HX = 0.5;     // holds sit just outside the ladder
+const W = 1.5;      // half width of the mast
+const D = 3.0;      // depth of the mast
+const CAMZ = -0.72; // your eyes, in front of the ladder
+const NEAR = 0.06;
+const WARN = 12;
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+
+export function createFirstPerson(x) {
+  let LW = 1600, LH = 900, f = 500, cx0 = 800, cy0 = 450;
+  let pitch = 0.9, sp = 0, cp = 1, ey = 0;
+  let pitchNow = 0.9;
+
+  // camera space: [right, up, forward]
+  function cam(X, Y, Z) {
+    const dy = Y - ey, dz = Z - CAMZ;
+    return [X, dy * cp - dz * sp, dy * sp + dz * cp];
+  }
+  const scr = (c) => [cx0 + f * c[0] / c[2], cy0 - f * c[1] / c[2]];
+  function project(X, Y, Z) { const c = cam(X, Y, Z); return c[2] > NEAR ? [...scr(c), c[2]] : null; }
+
+  // a 3D line, clipped at the near plane; width in metres
+  function line(a, b, w, min = 1) {
+    let A = cam(...a), B = cam(...b);
+    if (A[2] < NEAR && B[2] < NEAR) return;
+    if (A[2] < NEAR || B[2] < NEAR) {
+      const t = (NEAR - A[2]) / (B[2] - A[2]);
+      const P = [lerp(A[0], B[0], t), lerp(A[1], B[1], t), NEAR];
+      if (A[2] < NEAR) A = P; else B = P;
+    }
+    const p = scr(A), q = scr(B);
+    x.lineWidth = clamp(w * f / ((A[2] + B[2]) / 2), min, Math.max(min, w * 90));
+    x.beginPath(); x.moveTo(p[0], p[1]); x.lineTo(q[0], q[1]); x.stroke();
+  }
+
+  function quad(pts) {
+    const P = pts.map((p) => project(...p));
+    if (P.some((p) => !p)) return false;
+    x.beginPath(); x.moveTo(P[0][0], P[0][1]);
+    for (let i = 1; i < P.length; i++) x.lineTo(P[i][0], P[i][1]);
+    x.closePath(); x.fill();
+    return true;
+  }
+
+  function setup(run, now, a, st) {
+    LW = a.LW; LH = a.LH;
+    const portrait = LH > LW * 1.2;
+    f = Math.min(LW * (portrait ? 0.62 : 0.58), LH * 0.72);
+    // pitch: look up the ladder; look down while falling
+    let target = portrait ? 0.82 : 0.9;
+    if (run.mode === 'falling') target = run.safe ? 0.55 : -0.9;
+    if (run.mode === 'down') target = -1.1;
+    pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 7 : 5));
+    pitch = pitchNow; sp = Math.sin(pitch); cp = Math.cos(pitch);
+    cx0 = LW / 2;
+    // put the ladder's vanishing point near the top of the screen (while climbing)
+    cy0 = LH * (portrait ? 0.1 : 0.08) + f / Math.tan(portrait ? 0.82 : 0.9);
+    const bob = run.mode === 'climb' || run.mode === 'event' ? (1 - clamp((now - a.grabT) / 180)) * 0.08 : 0;
+    ey = a.dh + OFF - 0.8 - bob; // the hold you hang on is above your head
+  }
+
+  // ---------- scenery ----------
+  function ground(f01, dh) {
+    // horizon: where a level line of sight lands on screen
+    const hy = cy0 + f * Math.tan(pitch);
+    if (hy > LH + 10) return;
+    const g = x.createLinearGradient(0, Math.max(0, hy), 0, LH);
+    const dark = clamp(f01 * 1.6);
+    const near = clamp(1 - dh / 25); // close to the ground: dusty brown
+    g.addColorStop(0, `rgb(${Math.round(lerp(184, 42, dark))},${Math.round(lerp(121, 28, dark))},${Math.round(lerp(78, 38, dark))})`);
+    g.addColorStop(1, near > 0 ? '#c88a58' : `rgb(${Math.round(lerp(107, 18, dark))},${Math.round(lerp(62, 12, dark))},${Math.round(lerp(42, 20, dark))})`);
+    x.fillStyle = g; x.fillRect(0, Math.max(0, hy), LW, LH - Math.max(0, hy) + 10);
+    // concrete footing under the mast
+    x.fillStyle = '#6d6a72';
+    quad([[-W - 0.6, 0.02, -1.2], [W + 0.6, 0.02, -1.2], [W + 0.6, 0.02, D + 0.6], [-W - 0.6, 0.02, D + 0.6]]);
+  }
+
+  function clouds(dh, now) {
+    const k = clamp(1 - Math.abs(dh - 300) / 55);
+    if (k <= 0) return;
+    // a few cloud banks drifting past at their height
+    for (let i = 0; i < 7; i++) {
+      const m = 258 + i * 13 + OFF, p = project(Math.sin(i * 2.1) * 6 + Math.sin(now / 9000 + i) * 2, m, 5 + (i % 3) * 3);
+      if (!p) continue;
+      const r = 3.2 * f / p[2];
+      x.fillStyle = 'rgba(235,215,230,.25)';
+      x.beginPath(); x.ellipse(p[0], p[1], r * 2.2, r * 0.45, 0, 0, 7); x.fill();
+    }
+  }
+
+  function fog(dh) {
+    const k = clamp(1 - Math.abs(dh - 300) / 45);
+    if (k <= 0) return;
+    x.fillStyle = `rgba(228,206,222,${0.45 * k})`; x.fillRect(0, 0, LW, LH);
+  }
+
+  // ---------- the mast ----------
+  function tower(run, now, dh) {
+    const lo = Math.max(0, Math.floor(ey - 3)), hi = Math.min(TOP + OFF + 0.5, ey + 70);
+    const fade = (y) => clamp(1.15 - (y - ey) / 70, 0.15);
+    x.lineCap = 'butt';
+    // back legs and back / side bracing (drawn first: they are behind)
+    x.strokeStyle = '#2e2536';
+    for (let m = Math.floor(lo / 4) * 4; m <= hi; m += 4) {
+      if (m >= TOP + OFF) continue;
+      x.globalAlpha = fade(m);
+      line([-W, m, D], [W, m, D], 0.08);
+      line([-W, m, D], [W, m + 4, D], 0.06); line([W, m, D], [-W, m + 4, D], 0.06);
+      for (const sd of [-1, 1]) {
+        line([sd * W, m, 0], [sd * W, m, D], 0.08);
+        line([sd * W, m, 0], [sd * W, m + 4, D], 0.06); line([sd * W, m, D], [sd * W, m + 4, 0], 0.06);
+      }
+      line([-W, m, 0], [W, m, 0], 0.08); // front: only a horizontal frame, the ladder runs up the middle
+    }
+    x.globalAlpha = 1;
+    x.strokeStyle = '#241c2a';
+    for (const sd of [-1, 1]) { line([sd * W, lo, D], [sd * W, hi, D], 0.16); line([sd * W, lo, 0], [sd * W, hi, 0], 0.18); }
+    // rust streaks (decoration, fixed per metre)
+    x.fillStyle = 'rgba(150,65,25,.45)';
+    for (let m = lo; m <= hi; m++) if ((m * 7919) % 23 === 0) { const sd = m % 2 ? 1 : -1; quad([[sd * W - 0.09, m, -0.01], [sd * W + 0.09, m, -0.01], [sd * W + 0.09, m - 0.55, -0.01], [sd * W - 0.09, m - 0.55, -0.01]]); }
+
+    // ladder
+    const lhi = Math.min(TOP + OFF + 0.5, ey + 60);
+    x.strokeStyle = '#4a3e52';
+    for (const sd of [-1, 1]) line([sd * LAD, lo, 0], [sd * LAD, lhi, 0], 0.07);
+    for (let m = Math.max(0, Math.floor(ey - 2)); m <= Math.min(lhi, TOP + OFF); m++) {
+      x.globalAlpha = fade(m); line([-LAD, m, 0], [LAD, m, 0], 0.04);
+    }
+    x.globalAlpha = 1;
+
+    // aviation lights every 50 m
+    const blink = (now % 1500) < 900;
+    for (let m = 50; m <= TOP; m += 50) {
+      const y = m + OFF;
+      if (y < ey - 4 || y > ey + 80) continue;
+      for (const sd of [-1, 1]) {
+        const p = project(sd * W, y, -0.05);
+        if (!p) continue;
+        const r = Math.max(3, 0.13 * f / p[2]);
+        x.save(); x.shadowColor = '#ff2020'; x.shadowBlur = blink ? 30 : 6; x.fillStyle = blink ? '#ff3a30' : '#601010';
+        x.beginPath(); x.arc(p[0], p[1], r, 0, 7); x.fill(); x.restore();
+        if (sd > 0) {
+          x.fillStyle = 'rgba(255,255,255,.45)'; x.font = `bold ${Math.round(clamp(0.28 * f / p[2], 11, 40))}px system-ui, sans-serif`; x.textAlign = 'left';
+          x.fillText(m + ' m', p[0] + r + 8, p[1] + 5);
+        }
+      }
+    }
+
+    // the top: platform overhead with a hatch for the ladder, then the antenna
+    const py = TOP + OFF + 0.5;
+    if (py < ey + 80) {
+      x.fillStyle = '#3a3242';
+      const a = -W - 0.6, b = W + 0.6, z0 = -1.0, z1 = D + 0.6;
+      quad([[a, py, z0], [-0.55, py, z0], [-0.55, py, z1], [a, py, z1]]);
+      quad([[0.55, py, z0], [b, py, z0], [b, py, z1], [0.55, py, z1]]);
+      quad([[-0.55, py, 0.35], [0.55, py, 0.35], [0.55, py, z1], [-0.55, py, z1]]);
+      x.strokeStyle = '#4a4054';
+      line([a, py, z0], [b, py, z0], 0.1);
+      x.strokeStyle = '#241c2a'; line([0, py, D / 2], [0, py + 9, D / 2], 0.2);
+      const p = project(0, py + 9.2, D / 2);
+      if (p) {
+        x.save(); x.shadowColor = '#ff2020'; x.shadowBlur = blink ? 50 : 10; x.fillStyle = blink ? '#ff4030' : '#702020';
+        x.beginPath(); x.arc(p[0], p[1], Math.max(4, 0.25 * f / p[2]), 0, 7); x.fill(); x.restore();
+      }
+    }
+  }
+
+  function recordRing(record) {
+    if (record <= 3 || record >= TOP) return;
+    const y = record + OFF;
+    if (y < ey - 2 || y > ey + 60) return;
+    x.save(); x.setLineDash([14, 10]); x.strokeStyle = '#ffd84a'; x.shadowColor = '#ffd84a'; x.shadowBlur = 12;
+    const m = 0.25;
+    line([-W - m, y, -m], [W + m, y, -m], 0.06, 2);
+    line([-W - m, y, -m], [-W - m, y, D + m], 0.06, 2);
+    line([W + m, y, -m], [W + m, y, D + m], 0.06, 2);
+    x.restore();
+    const p = project(W + m, y, -m);
+    if (p) {
+      x.fillStyle = '#ffd84a'; x.font = `bold ${Math.round(clamp(0.3 * f / p[2], 12, 30))}px system-ui, sans-serif`; x.textAlign = 'left';
+      x.fillText('RECORD ' + record + ' m', p[0] + 10, p[1] + 6);
+    }
+  }
+
+  // ---------- holds ----------
+  function holds(run, now, flash) {
+    if (run.mode === 'falling' || run.mode === 'down') return;
+    const c = run.course;
+    let look = ZONES[zoneAt(run.h)].look;
+    if (flash > 0.3) look += 4;
+    for (let k = look; k >= 0; k--) {
+      const i = run.h + k;
+      if (i > TOP || i < 1) continue;
+      const y = i + OFF, side = c.sides[i] === 'L' ? -1 : 1, X = side * HX;
+      const live = k > 0 || (run.ev && run.ev.i === i); // the hold you are on only shows its trouble while it happens
+      const rusty = live && c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
+      const slick = live && c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
+      const next = k === 1 && run.mode === 'climb';
+      const hw = 0.13, z0 = -0.16; // front face of the grip
+      const q = project(X, y, z0), qa = project(X - hw, y, z0), qb = project(X + hw, y, z0);
+      if (!q || !qa || !qb) continue;
+      const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
+      x.save();
+      x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      // bracket back to the rail, and the underside of the grip (we look up at it)
+      x.strokeStyle = rusty ? '#5a2a12' : '#2f363e';
+      line([side * LAD, y, 0], [X - side * hw * 0.8, y, 0], 0.035);
+      for (const e of [-1, 1]) line([X + e * hw * 0.8, y, 0], [X + e * hw * 0.8, y, z0], 0.032);
+      grip(x, { cx: q[0], cy: q[1], w: Math.abs(qb[0] - qa[0]), h: Math.abs(qb[0] - qa[0]) * 0.34, side, kind, next, now, i });
+      x.restore();
+    }
+  }
+
+  // ---------- warnings ahead (same rules as the side view) ----------
+  function warnings(run, now, flash) {
+    if (run.mode === 'falling' || run.mode === 'down') return;
+    const c = run.course, look = ZONES[zoneAt(run.h)].look + (flash > 0.3 ? 4 : 0);
+    for (let k = WARN; k >= 1; k--) {
+      const i = run.h + k, e = c.events[i];
+      if (i > TOP || !e || run.done.has(i)) continue;
+      const y = i + OFF, sd = e.side === 'L' ? -1 : 1;
+      x.save();
+      x.globalAlpha = clamp(1.15 - k * 0.04, 0.6) * (0.85 + 0.15 * Math.sin(now / 120));
+      if (e.type === 'gust') {
+        const p = project(sd * (W + 1.0), y, 0);
+        if (p) {
+          const u = clamp(f / p[2] * 0.012, 0.25, 2.2);
+          x.translate(p[0], p[1]); x.scale(u, u);
+          x.strokeStyle = '#dff4ff'; x.lineWidth = 6; x.lineCap = 'round'; x.shadowColor = '#9fd8ff'; x.shadowBlur = 12;
+          for (let n = 0; n < 3; n++) {
+            const off = ((now / 260 + n / 3) % 1) * 30, yy = -22 + n * 22, len = 80 - n * 14;
+            x.beginPath(); x.moveTo(sd * (40 - off), yy); x.lineTo(-sd * (len - 40 + off), yy);
+            x.arc(-sd * (len - 40 + off), yy - 7, 7, Math.PI / 2, sd > 0 ? Math.PI * 1.6 : -Math.PI * 0.6, sd > 0);
+            x.stroke();
+          }
+          x.fillStyle = '#dff4ff'; const ax = -sd * 64;
+          x.beginPath(); x.moveTo(ax - sd * 30, 0); x.lineTo(ax, -18); x.lineTo(ax, 18); x.fill();
+        }
+      } else if (e.type === 'bird') {
+        const p = project(sd * W, y + 0.1, -0.1);
+        if (p) {
+          const u = clamp(f / p[2] * 0.016, 0.35, 3);
+          x.translate(p[0], p[1] - Math.abs(Math.sin(now / 180 + i)) * 5 * u); x.scale(-sd * u, u);
+          perched(now);
+        }
+      } else if (k > look) {
+        const p = project(0, y, -0.02);
+        if (p) {
+          const u = clamp(f / p[2] * 0.012, 0.3, 2);
+          x.translate(p[0], p[1]); x.scale(u, u);
+          if (e.type === 'slip') {
+            x.fillStyle = '#5cc8ff'; x.shadowColor = '#9fe4ff'; x.shadowBlur = 14;
+            x.beginPath(); x.moveTo(0, -14); x.quadraticCurveTo(11, 2, 0, 10); x.quadraticCurveTo(-11, 2, 0, -14); x.fill();
+          } else {
+            x.fillStyle = '#b0552a'; x.shadowColor = '#ff7a2a'; x.shadowBlur = 12;
+            x.beginPath(); x.moveTo(-12, -6); x.lineTo(4, -10); x.lineTo(12, 2); x.lineTo(-2, 9); x.lineTo(-10, 4); x.fill();
+          }
+        }
+      }
+      x.restore();
+    }
+  }
+
+  function perched(now) {
+    x.fillStyle = 'rgba(255,90,60,.28)'; x.beginPath(); x.arc(2, -4, 26 + Math.sin(now / 120) * 3, 0, 7); x.fill();
+    x.shadowColor = '#ff7a5a'; x.shadowBlur = 16; x.fillStyle = '#1a1218';
+    x.beginPath(); x.ellipse(0, 0, 16, 11, -0.3, 0, 7); x.fill();
+    x.beginPath(); x.arc(12, -12, 7, 0, 7); x.fill();
+    x.beginPath(); x.moveTo(-12, 2); x.lineTo(-28, 10); x.lineTo(-10, 8); x.fill();
+    x.fillStyle = '#d9a04a'; x.beginPath(); x.moveTo(17, -13); x.lineTo(28, -9); x.lineTo(17, -8); x.fill();
+    x.fillStyle = '#ff5a3c'; x.beginPath(); x.arc(14, -14, 2, 0, 7); x.fill();
+    x.strokeStyle = '#d9a04a'; x.lineWidth = 2; x.shadowBlur = 0;
+    x.beginPath(); x.moveTo(-3, 10); x.lineTo(-3, 16); x.moveTo(4, 10); x.lineTo(4, 16); x.stroke();
+  }
+
+  function flying(px, py, u, dir, flap) {
+    x.save(); x.translate(px, py); x.scale(dir * u, u);
+    x.shadowColor = 'rgba(255,220,200,.9)'; x.shadowBlur = 10; x.fillStyle = '#1a1218';
+    x.beginPath(); x.ellipse(0, 0, 26, 9, 0, 0, 7); x.fill();
+    x.beginPath(); x.arc(24, -6, 8, 0, 7); x.fill();
+    x.fillStyle = '#d9a04a'; x.beginPath(); x.moveTo(30, -6); x.lineTo(44, -2); x.lineTo(30, -1); x.fill();
+    x.fillStyle = '#1a1218';
+    const w = Math.sin(flap) * 34;
+    x.beginPath(); x.moveTo(-6, -2); x.quadraticCurveTo(-20, -30 - w, -60, -20 - w); x.lineTo(-20, 4); x.fill();
+    x.restore();
+  }
+
+  function birds(run, now, flyby) {
+    if (run.mode === 'event' && run.ev.type === 'bird') {
+      const ev = run.ev, t = clamp((now - ev.t0) / ev.window), sd = ev.side === 'L' ? -1 : 1;
+      // it comes straight at you from its side and gets bigger
+      const p = project(lerp(sd * 4.5, sd * 0.55, t), lerp(ey + 6, ey + 1.2, t), lerp(2, -0.25, t));
+      if (p) flying(p[0], p[1] + Math.sin(now / 120) * 6, clamp(f / p[2] * 0.012, 0.3, 6), -sd, now / 70);
+      if (t < 0.5) {
+        x.fillStyle = `rgba(255,80,60,${0.6 + 0.4 * Math.sin(now / 50)})`; x.font = 'bold 70px system-ui, sans-serif'; x.textAlign = 'center';
+        x.fillText('!', sd < 0 ? 40 : LW - 40, LH * 0.45);
+      }
+    }
+    for (const b of flyby) {
+      const sd = b.side === 'L' ? -1 : 1, t = b.t;
+      const p = project(sd * 0.55 - sd * t * 9, ey + 1.2 + t * 4, -0.25 + t * 2);
+      if (p) flying(p[0], p[1], clamp(f / p[2] * 0.012, 0.3, 6), -sd, now / 70);
+    }
+  }
+
+  function particles(parts, cxSide, rung) {
+    for (const p of parts) {
+      const q = project((p.x - cxSide) / rung * 0.3, p.m, -0.15);
+      if (!q) continue;
+      x.globalAlpha = 1 - p.t / p.life; x.fillStyle = p.color;
+      const sz = clamp(p.size * f / q[2] * 0.004, 1, 10);
+      x.fillRect(q[0], q[1], sz, sz);
+    }
+    x.globalAlpha = 1;
+  }
+
+  // ---------- your hands ----------
+  function hands(run, now, grabT) {
+    if (run.mode === 'down') return;
+    const u = Math.min(LW / 720, LH / 900);
+    const side = run.lastSide === 'L' ? -1 : 1;
+    const ev = run.mode === 'event' ? run.ev : null;
+    const hy = run.h + OFF;
+    const at = (X, Y, Z, fallbackY) => {
+      const p = project(X, Y, Z);
+      if (!p) return [cx0 + Math.sign(X) * LW * 0.3, fallbackY];
+      return [p[0], Math.min(p[1], fallbackY)];
+    };
+    const floorY = LH * 0.97;
+    let up = at(side * HX, hy, -0.2, floorY);
+    let dn = at(-side * LAD, hy - 0.25, -0.04, floorY);
+    // reach: the new hand travels up from below to the hold just grabbed
+    const climbing = run.mode === 'climb' || run.mode === 'event';
+    const p = climbing ? clamp((now - grabT) / 150) : 1, e = 1 - (1 - p) * (1 - p);
+    if (p < 1) {
+      const from = at(side * LAD, hy - 0.9, -0.04, floorY);
+      up = [lerp(from[0], up[0], e) + side * Math.sin(Math.PI * p) * 40 * u, lerp(from[1], up[1], e)];
+    }
+    if (ev && ev.type === 'slip') { const s = 40 * u + Math.sin(now / 40) * 10 * u; up = [up[0], up[1] + s]; dn = [dn[0], dn[1] + s * 0.6]; }
+    if (ev && ev.type === 'rust') up = [up[0] + Math.sin(now / 30) * 8 * u, up[1] + 30 * u];
+    if (ev && ev.type === 'gust') { const g = (ev.side === 'L' ? 1 : -1) * Math.sin(now / 60) * 10 * u; up = [up[0] + g, up[1]]; dn = [dn[0] + g, dn[1]]; }
+    if (run.mode === 'falling' && !run.safe) {
+      up = [cx0 + side * LW * 0.28 + Math.sin(now / 70) * 40 * u, LH * 0.55 + Math.cos(now / 80) * 60 * u];
+      dn = [cx0 - side * LW * 0.3 + Math.cos(now / 70) * 40 * u, LH * 0.6 + Math.sin(now / 90) * 60 * u];
+    }
+    arm(up, side, u, true);
+    arm(dn, -side, u, false);
+  }
+
+  function arm(h, side, u, front) {
+    const sx = h[0] + side * 240 * u, sy = LH + 120 * u; // arms come up from your shoulders, below the screen
+    // forearm (sleeve) from below the screen to the wrist, with a slight elbow
+    const mx = (sx + h[0]) / 2 + side * 50 * u, my = (sy + h[1]) / 2 + 30 * u;
+    x.save(); x.lineCap = 'round'; x.lineJoin = 'round';
+    x.strokeStyle = '#14101a'; x.lineWidth = 58 * u;
+    x.beginPath(); x.moveTo(sx, sy); x.quadraticCurveTo(mx, my, h[0], h[1] + 26 * u); x.stroke();
+    x.strokeStyle = '#3d6b8a'; x.lineWidth = 44 * u;
+    x.beginPath(); x.moveTo(sx, sy); x.quadraticCurveTo(mx, my, h[0], h[1] + 30 * u); x.stroke();
+    x.strokeStyle = '#2c5068'; x.lineWidth = 46 * u; // cuff
+    const cx = lerp(mx, h[0], 0.75), cy = lerp(my, h[1] + 30 * u, 0.75);
+    x.beginPath(); x.moveTo(cx, cy); x.lineTo(lerp(cx, h[0], 0.3), lerp(cy, h[1] + 30 * u, 0.3)); x.stroke();
+    // glove gripping
+    x.fillStyle = '#e0a321';
+    x.beginPath(); x.ellipse(h[0], h[1] + 8 * u, 30 * u, 26 * u, 0, 0, 7); x.fill();
+    x.fillStyle = '#c98d14';
+    for (let k = 0; k < 4; k++) { x.beginPath(); x.ellipse(h[0] - 18 * u + k * 12 * u, h[1] - 10 * u, 6.5 * u, 9 * u, 0, 0, 7); x.fill(); }
+    x.fillStyle = '#e0a321';
+    x.beginPath(); x.ellipse(h[0] - side * 24 * u, h[1] + 6 * u, 9 * u, 14 * u, side * 0.5, 0, 7); x.fill(); // thumb
+    void front;
+    x.restore();
+  }
+
+  function draw(run, now, st, a) {
+    setup(run, now, a, st);
+    const f01 = clamp(a.dh / TOP);
+    ground(f01, a.dh);
+    clouds(a.dh, now);
+    x.save();
+    // gusts tilt your head
+    x.translate(cx0, cy0); x.rotate(a.sway * 4); x.translate(-cx0, -cy0);
+    tower(run, now, a.dh);
+    recordRing(st.record);
+    holds(run, now, a.flash);
+    warnings(run, now, a.flash);
+    birds(run, now, a.flyby);
+    particles(a.parts, a.cxSide, a.rung);
+    x.restore();
+    hands(run, now, a.grabT);
+    fog(a.dh);
+  }
+
+  return { draw };
+}

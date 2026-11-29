@@ -1,0 +1,681 @@
+// Side view of the mast. Everything is drawn in "logical" pixels: the view is
+// at least 900 tall and 720 wide, and the canvas is scaled to fit any screen.
+import { grip } from './grip.js';
+import { TOP, ZONES, zoneAt } from './course.js';
+import { fallHeight } from './game.js';
+import { createFirstPerson } from './fp.js';
+import { createSide3D } from './side3d.js';
+import { createRig } from './rig.js';
+
+export const RUNG = 45;   // pixels per metre (one hold per metre)
+const OFF = 2;            // hold i sits at i + OFF metres, so you start on the ladder
+const HW = 170;           // half width of the mast
+const LAD = 60;           // half width of the ladder
+const HOLDX = 88;         // holds sit just outside the ladder
+
+const SKY = [ // [at height fraction, top, middle, bottom]
+  [0.0, '#1b2350', '#7a3f6a', '#f6a35c'],
+  [0.4, '#141a44', '#55306c', '#c2605a'],
+  [0.7, '#0a0f2c', '#272050', '#563052'],
+  [0.86, '#05060d', '#121522', '#262836'],
+  [1.0, '#05060d', '#101320', '#20222e'],
+];
+
+const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const mix = (a, b, t) => { const A = hex(a), B = hex(b); return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',')})`; };
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+
+export function createRenderer(canvas, hooks = {}) {
+  const front = canvas.getContext('2d');
+  let x = front;
+  // 3D side view: a WebGL layer between a 2D background (sky, far ground, clouds)
+  // and the 2D foreground (warnings, particles, weather). Falls back to plain 2D.
+  const backCanvas = document.createElement('canvas'), glCanvas = document.createElement('canvas');
+  for (const c of [backCanvas, glCanvas]) { c.setAttribute('aria-hidden', 'true'); canvas.before(c); }
+  const back = backCanvas.getContext('2d');
+  const flat = new URLSearchParams(location.search).has('flat'); // ?flat forces the old 2D drawing
+  const g3 = flat ? null : createSide3D(glCanvas, { RUNG, OFF, TOP, HW, LAD, HOLDX });
+  if (!g3) { backCanvas.remove(); glCanvas.remove(); }
+  const rig = createRig(); rig.setUnit(RUNG);
+  let use3d = false;
+  // safety net: if the 3D view is too slow on this device, fall back to 2D for this session
+  const force3d = new URLSearchParams(location.search).has('3d');
+  let slow3d = false, perfT = 0, perfN = 0;
+  const DEPTH = { '#3d6b8a': 0.72, '#2c5068': 0.76 }; // z of each climber part (m): backpack sticks out towards us
+  const depthOf = (c) => DEPTH[c] ?? 0.42;
+  let LW = 1600, LH = 900, s = 1, dpr = 1, cx = 700, anchorY = 560;
+  let dh = 0;                  // displayed height (smoothed)
+  let shake = 0, flash = 0, nextBolt = 0, sway = 0;
+  let parts = [], flyby = [];
+  let prevMode = 'climb';
+  let lastH = 0, grabT = -1e9;  // climbing animation: when the last hold was grabbed
+  let wonAt = null, zoom = 1;    // finishing cutscene
+  const fp = createFirstPerson(x);
+
+  function resize() {
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const W = window.innerWidth, H = window.innerHeight;
+    s = Math.min(H / 900, W / 720);
+    LW = W / s; LH = H / s;
+    for (const c of g3 ? [canvas, backCanvas, glCanvas] : [canvas]) {
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      c.style.width = W + 'px'; c.style.height = H + 'px';
+    }
+    if (g3) g3.resize(canvas.width, canvas.height);
+    cx = LW > 1150 ? LW * 0.42 : LW / 2;
+    anchorY = LH * (LH > LW * 1.2 ? 0.57 : 0.6); // portrait: leave room for touch buttons
+  }
+
+  const sy = (m) => anchorY - (m - (dh + OFF)) * RUNG; // screen y of a world height in metres
+
+  // ---------- effects ----------
+  function burst(m, xpos, n, color, spread = 4, up = 2) {
+    for (let i = 0; i < n; i++) {
+      parts.push({ x: xpos, m, vx: (Math.random() - 0.5) * spread * 60, vm: (Math.random() * up - up * 0.3) * 3,
+        life: 0.6 + Math.random() * 0.6, t: 0, color, size: 2 + Math.random() * 3 });
+    }
+  }
+
+  function onResult(r, run) {
+    const hm = run.h + OFF;
+    if (r === 'event') {
+      const ev = run.ev;
+      if (ev.type === 'slip') { burst(hm - 0.5, cx, 16, '#ffd27a', 5); shake = Math.max(shake, 6); }
+      if (ev.type === 'rust') { burst(hm, cx + (run.lastSide === 'L' ? -HOLDX : HOLDX), 24, '#b0552a', 3, 0.5); shake = Math.max(shake, 8); }
+      if (ev.type === 'gust') shake = Math.max(shake, 4);
+    }
+    if (r === 'save' && run.lastEv && run.lastEv.type === 'bird') {
+      flyby.push({ side: run.lastEv.side, t: 0, m: hm + 0.6 });
+    }
+    if (r === 'fall') shake = Math.max(shake, 10);
+    if (r === 'caught') { shake = Math.max(shake, 9); burst(hm, cx, 18, '#ffd27a', 5, 0.8); }
+    if (r === 'down') { shake = 22; burst(run.fall.to + 0.2, cx, 40, '#c9925e', 9, 1.5); }
+    if (r === 'record') burst(hm + 1, cx, 50, '#ffd84a', 10, 3);
+    if (r === 'win') for (let i = 0; i < 6; i++) setTimeout(() => burst(TOP + OFF + 6 + Math.random() * 4, cx + (Math.random() - 0.5) * 500, 40, ['#ffd84a', '#7dffb0', '#ff6a8a', '#8ad8ff'][i % 4], 8, 3), i * 260);
+  }
+
+  // ---------- layers ----------
+  function sky(f, now) {
+    let a = SKY[0], b = SKY[SKY.length - 1];
+    for (let i = 0; i < SKY.length - 1; i++) if (f >= SKY[i][0] && f <= SKY[i + 1][0]) { a = SKY[i]; b = SKY[i + 1]; break; }
+    const t = (f - a[0]) / Math.max(0.0001, b[0] - a[0]);
+    const g = x.createLinearGradient(0, 0, 0, LH);
+    g.addColorStop(0, mix(a[1], b[1], t)); g.addColorStop(0.55, mix(a[2], b[2], t)); g.addColorStop(1, mix(a[3], b[3], t));
+    x.fillStyle = g; x.fillRect(0, 0, LW, LH);
+
+    const stars = clamp((f - 0.45) / 0.25) * (1 - clamp((f - 0.85) / 0.06));
+    if (stars > 0) {
+      for (let i = 0; i < 90; i++) {
+        const tw = 0.6 + 0.4 * Math.sin(now / 600 + i * 1.7);
+        x.fillStyle = `rgba(255,255,255,${stars * 0.8 * tw})`;
+        x.fillRect((i * 397.3) % LW, (i * 211.7) % (LH * 0.7), 2, 2);
+      }
+    }
+    // sun sets as you climb (the higher you are, the further you see it sink)
+    if (f < 0.6) {
+      const sunY = LH * 0.8 + f * LH * 0.6;
+      x.save(); x.globalAlpha = 1 - f / 0.6;
+      x.shadowColor = '#ffd28a'; x.shadowBlur = 80; x.fillStyle = '#ffe2a6';
+      x.beginPath(); x.arc(LW * 0.78, sunY, 70, 0, 7); x.fill(); x.restore();
+    }
+  }
+
+  function farGround(f) {
+    // the desert sinks away slowly as you climb
+    const hy = LH * 0.7 + (1 - Math.exp(-dh / 90)) * LH * 0.22 + f * LH * 0.25;
+    if (hy > LH + 10) return;
+    const g = x.createLinearGradient(0, hy, 0, LH);
+    const dark = clamp(f * 1.6);
+    g.addColorStop(0, mix('#b8794e', '#2a1c26', dark)); g.addColorStop(1, mix('#6b3e2a', '#120c14', dark));
+    x.fillStyle = g; x.beginPath(); x.moveTo(0, hy + 10);
+    for (let i = 0; i <= LW + 40; i += 40) x.lineTo(i, hy + Math.sin(i * 0.01) * 8 + Math.sin(i * 0.037) * 4);
+    x.lineTo(LW, LH); x.lineTo(0, LH); x.fill();
+    // tiny road and town far below, shrinking with height
+    const k = 1 / (1 + dh / 60);
+    x.strokeStyle = `rgba(40,25,20,${0.5 * (1 - dark)})`; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(cx - 600, LH); x.lineTo(cx + 100 * k, hy + 20 * k + 6); x.lineTo(LW, hy + 50 * k + 10); x.stroke();
+    if (f > 0.55) { // town lights at night
+      x.fillStyle = `rgba(255,200,120,${clamp((f - 0.55) * 4) * 0.8})`;
+      for (let i = 0; i < 26; i++) x.fillRect(cx + 120 * k + ((i * 37) % 160) * k, hy + 14 + ((i * 13) % 20) * k, 2, 2);
+    }
+  }
+
+  function nearGround() {
+    const gy = sy(0);
+    if (gy > LH + 20) return;
+    const g = x.createLinearGradient(0, gy, 0, gy + 300);
+    g.addColorStop(0, '#c88a58'); g.addColorStop(1, '#7a4a30');
+    x.fillStyle = g; x.fillRect(0, gy, LW, LH - gy + 400);
+    x.fillStyle = 'rgba(90,50,30,.35)';
+    for (let i = 0; i < 30; i++) x.fillRect((i * 173) % LW, gy + 10 + ((i * 47) % 200), 18 + (i % 5) * 6, 3);
+    // concrete footing
+    x.fillStyle = '#6d6a72'; x.fillRect(cx - HW - 40, gy - 6, HW * 2 + 80, 26);
+    x.fillStyle = '#55525a'; x.fillRect(cx - HW - 40, gy + 14, HW * 2 + 80, 8);
+    // fence + hut
+    x.strokeStyle = 'rgba(60,40,40,.7)'; x.lineWidth = 2;
+    for (let i = -8; i <= 8; i++) { const px = cx + i * 50 + (i > 0 ? 220 : -220); x.beginPath(); x.moveTo(px, gy); x.lineTo(px, gy - 40); x.stroke(); }
+    x.beginPath(); x.moveTo(cx - 620, gy - 30); x.lineTo(cx - 220, gy - 30); x.moveTo(cx + 220, gy - 30); x.lineTo(cx + 620, gy - 30); x.stroke();
+    x.fillStyle = '#8a8590'; x.fillRect(cx + 300, gy - 70, 110, 70);
+    x.fillStyle = '#5c5860'; x.fillRect(cx + 290, gy - 78, 130, 10);
+    x.fillStyle = '#2a2830'; x.fillRect(cx + 340, gy - 45, 24, 45);
+  }
+
+  function cloudsBehind() {
+    // cloud deck around 260–340 m that you climb through
+    for (let i = 0; i < 9; i++) {
+      const m = 255 + ((i * 37) % 90);
+      const y = sy(m * 0.6 + dh * 0.4 + OFF); // parallax: moves slower than the tower
+      if (y < -80 || y > LH + 80) continue;
+      x.fillStyle = 'rgba(230,200,220,.18)';
+      x.beginPath(); x.ellipse((i * 313) % LW, y, 220 + (i % 3) * 80, 26, 0, 0, 7); x.fill();
+    }
+  }
+
+  function cloudsFront() {
+    for (let i = 0; i < 6; i++) {
+      const m = 290 + i * 9;
+      const y = sy(m * 1.25 - dh * 0.25 + OFF);
+      if (y < -120 || y > LH + 120) continue;
+      x.fillStyle = 'rgba(235,215,230,.32)';
+      x.beginPath(); x.ellipse(((i * 487) % (LW + 400)) - 200, y, 380, 50, 0, 0, 7); x.fill();
+    }
+  }
+
+  function tower(run, now) {
+    const ext = (1 / zoom - 1) * LH; // the cutscene zooms out: draw more of the tower
+    const mLo = Math.max(0, Math.floor(dh + OFF - (LH - anchorY + ext) / RUNG) - 2);
+    const mHi = Math.min(TOP + OFF + 1, Math.ceil(dh + OFF + (anchorY + ext) / RUNG) + 2);
+    const steel = '#241c2a', brace = '#2e2536';
+
+    // guy wires, anchored far out on the ground
+    x.strokeStyle = 'rgba(25,18,30,.5)'; x.lineWidth = 2;
+    for (const m of [90, 230, 380, 530]) {
+      const y = sy(m), y0 = sy(0), reach = m * RUNG * 0.8;
+      for (const sd of [-1, 1]) { x.beginPath(); x.moveTo(cx + sd * HW, y); x.lineTo(cx + sd * (HW + reach), y0); x.stroke(); }
+    }
+
+    if (mHi >= mLo) {
+      const top = sy(mHi), bot = Math.min(LH + 20 + ext, sy(mLo));
+      x.lineCap = 'butt';
+      // bracing every 4 m
+      x.strokeStyle = brace;
+      for (let m = Math.floor(mLo / 4) * 4; m <= mHi; m += 4) {
+        if (m < 0 || m >= TOP + OFF) continue;
+        const a = sy(m), b = sy(m + 4);
+        x.lineWidth = 8; x.beginPath(); x.moveTo(cx - HW, a); x.lineTo(cx + HW, a); x.stroke();
+        x.lineWidth = 6; x.beginPath(); x.moveTo(cx - HW, a); x.lineTo(cx + HW, b); x.moveTo(cx + HW, a); x.lineTo(cx - HW, b); x.stroke();
+      }
+      x.strokeStyle = steel; x.lineWidth = 14;
+      const railTop = Math.max(top, sy(TOP + OFF + 0.5));
+      x.beginPath(); x.moveTo(cx - HW, bot); x.lineTo(cx - HW, railTop); x.moveTo(cx + HW, bot); x.lineTo(cx + HW, railTop); x.stroke();
+      // ladder
+      x.strokeStyle = '#3b3040'; x.lineWidth = 7;
+      x.beginPath(); x.moveTo(cx - LAD, bot); x.lineTo(cx - LAD, railTop); x.moveTo(cx + LAD, bot); x.lineTo(cx + LAD, railTop); x.stroke();
+      x.lineWidth = 5;
+      for (let m = mLo; m <= Math.min(mHi, TOP + OFF); m++) { const y = sy(m); x.beginPath(); x.moveTo(cx - LAD, y); x.lineTo(cx + LAD, y); x.stroke(); }
+      // rust streaks (decoration, fixed per metre)
+      x.fillStyle = 'rgba(150,65,25,.45)';
+      for (let m = mLo; m <= mHi; m++) if ((m * 7919) % 23 === 0) x.fillRect(cx + ((m % 2) ? HW - 5 : -HW - 5), sy(m), 10, 26);
+    }
+
+    // aviation lights every 50 m
+    const blink = (now % 1500) < 900;
+    for (let m = 50; m <= TOP; m += 50) {
+      const y = sy(m + OFF);
+      if (y < -30 - (1 / zoom - 1) * LH || y > LH + 30 + (1 / zoom - 1) * LH) continue;
+      x.save(); x.shadowColor = '#ff2020'; x.shadowBlur = blink ? 30 : 6; x.fillStyle = blink ? '#ff3a30' : '#601010';
+      x.beginPath(); x.arc(cx - HW, y, 9, 0, 7); x.arc(cx + HW, y, 9, 0, 7); x.fill(); x.restore();
+      x.fillStyle = 'rgba(255,255,255,.35)'; x.font = 'bold 16px system-ui, sans-serif'; x.textAlign = 'left';
+      x.fillText(m + ' m', cx + HW + 18, y + 5);
+    }
+
+    // the top: platform, antenna, beacon
+    const py = sy(TOP + OFF + 0.5);
+    if (py > -400 && py < LH + 40) {
+      x.fillStyle = '#3a3242'; x.fillRect(cx - HW - 50, py - 10, HW * 2 + 100, 16);
+      x.strokeStyle = '#3a3242'; x.lineWidth = 3;
+      for (let i = -HW - 50; i <= HW + 50; i += 30) { x.beginPath(); x.moveTo(cx + i, py - 10); x.lineTo(cx + i, py - 44); x.stroke(); }
+      x.beginPath(); x.moveTo(cx - HW - 50, py - 44); x.lineTo(cx + HW + 50, py - 44); x.stroke();
+      x.strokeStyle = steel; x.lineWidth = 12;
+      x.beginPath(); x.moveTo(cx, py - 10); x.lineTo(cx, py - 380); x.stroke();
+      x.lineWidth = 4;
+      for (let k = 0; k < 4; k++) { const yy = py - 80 - k * 70; x.beginPath(); x.moveTo(cx - 40 + k * 6, yy); x.lineTo(cx + 40 - k * 6, yy); x.stroke(); }
+      x.save(); x.shadowColor = '#ff2020'; x.shadowBlur = blink ? 50 : 10; x.fillStyle = blink ? '#ff4030' : '#702020';
+      x.beginPath(); x.arc(cx, py - 388, 12, 0, 7); x.fill(); x.restore();
+    }
+  }
+
+  function recordLine(record) {
+    if (record <= 3 || record >= TOP) return;
+    const y = sy(record + OFF);
+    if (y < -20 || y > LH + 20) return;
+    x.save(); x.setLineDash([16, 10]); x.strokeStyle = '#ffd84a'; x.shadowColor = '#ffd84a'; x.shadowBlur = 12; x.lineWidth = 4;
+    x.beginPath(); x.moveTo(cx - HW - 50, y); x.lineTo(cx + HW + 50, y); x.stroke(); x.restore();
+    x.fillStyle = '#ffd84a'; x.font = 'bold 18px system-ui, sans-serif'; x.textAlign = 'left';
+    x.fillText('RECORD ' + record + ' m', cx + HW + 60, y + 6);
+  }
+
+  function holds(run, now) {
+    if (run.mode === 'falling' || run.mode === 'down') return;
+    const c = run.course;
+    let look = ZONES[zoneAt(run.h)].look;
+    if (flash > 0.3) look += 4; // lightning shows what's ahead
+    for (let k = look; k >= 1; k--) {
+      const i = run.h + k;
+      if (i > TOP) continue;
+      const y = sy(i + OFF), side = c.sides[i] === 'L' ? -1 : 1, hx = cx + side * HOLDX;
+      const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
+      const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
+      const next = k === 1 && run.mode === 'climb';
+      x.save();
+      x.globalAlpha = k === 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      grip(x, { cx: hx, cy: y, w: 44, h: 16, side, arm: HOLDX - 22 - LAD, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
+      x.restore();
+    }
+  }
+
+  // Warnings for every encounter on screen above you, so nothing comes as a surprise.
+  // They show the type (and for gust/bird the side it comes from), never which side the hold is on.
+  const WARN = 12;
+  function warnings(run, now) {
+    if (run.mode === 'falling' || run.mode === 'down') return;
+    const c = run.course, look = ZONES[zoneAt(run.h)].look + (flash > 0.3 ? 4 : 0);
+    for (let k = WARN; k >= 1; k--) {
+      const i = run.h + k, e = c.events[i];
+      if (i > TOP || !e || run.done.has(i)) continue;
+      const y = sy(i + OFF), sd = e.side === 'L' ? -1 : 1;
+      x.save();
+      x.globalAlpha = clamp(1.15 - k * 0.04, 0.6) * (0.85 + 0.15 * Math.sin(now / 120));
+      if (e.type === 'gust') {
+        // wind swirls blowing in toward the tower from its side
+        const bx = cx + sd * (HW + 70);
+        x.strokeStyle = '#dff4ff'; x.lineWidth = 6; x.lineCap = 'round';
+        x.shadowColor = '#9fd8ff'; x.shadowBlur = 12;
+        for (let n = 0; n < 3; n++) {
+          const off = ((now / 260 + n / 3) % 1) * 30;
+          const yy = y - 22 + n * 22, len = 80 - n * 14;
+          x.beginPath();
+          x.moveTo(bx + sd * (40 - off), yy);
+          x.lineTo(bx - sd * (len - 40 + off), yy);
+          x.arc(bx - sd * (len - 40 + off), yy - 7, 7, Math.PI / 2, sd > 0 ? Math.PI * 1.6 : -Math.PI * 0.6, sd > 0);
+          x.stroke();
+        }
+        // arrow pointing the way the wind pushes
+        const ax = cx + sd * (HW + 6);
+        x.fillStyle = '#dff4ff';
+        x.beginPath(); x.moveTo(ax - sd * 30, y); x.lineTo(ax, y - 18); x.lineTo(ax, y + 18); x.fill();
+      } else if (e.type === 'bird') {
+        // a bird perched on the outer rail on its side, bobbing, watching you
+        const bx = cx + sd * (HW + 34), by = y - 8 + Math.abs(Math.sin(now / 180 + i)) * -5;
+        x.translate(bx, by); x.scale(-sd * 1.6, 1.6);
+        x.fillStyle = 'rgba(255,90,60,.28)'; x.beginPath(); x.arc(2, -4, 26 + Math.sin(now / 120) * 3, 0, 7); x.fill();
+        x.shadowColor = '#ff7a5a'; x.shadowBlur = 16;
+        x.fillStyle = '#1a1218';
+        x.beginPath(); x.ellipse(0, 0, 16, 11, -0.3, 0, 7); x.fill();
+        x.beginPath(); x.arc(12, -12, 7, 0, 7); x.fill();
+        x.beginPath(); x.moveTo(-12, 2); x.lineTo(-28, 10); x.lineTo(-10, 8); x.fill();
+        x.fillStyle = '#d9a04a'; x.beginPath(); x.moveTo(17, -13); x.lineTo(28, -9); x.lineTo(17, -8); x.fill();
+        x.fillStyle = '#ff5a3c'; x.beginPath(); x.arc(14, -14, 2, 0, 7); x.fill();
+        x.strokeStyle = '#d9a04a'; x.lineWidth = 2; x.shadowBlur = 0;
+        x.beginPath(); x.moveTo(-3, 10); x.lineTo(-3, 16); x.moveTo(4, 10); x.lineTo(4, 16); x.stroke();
+      } else if (k > look) {
+        // hold not visible yet: mark the height on the ladder
+        x.translate(cx, y);
+        if (e.type === 'slip') {
+          x.fillStyle = '#5cc8ff'; x.shadowColor = '#9fe4ff'; x.shadowBlur = 14;
+          x.beginPath(); x.moveTo(0, -14); x.quadraticCurveTo(11, 2, 0, 10); x.quadraticCurveTo(-11, 2, 0, -14); x.fill();
+        } else {
+          x.fillStyle = '#b0552a'; x.shadowColor = '#ff7a2a'; x.shadowBlur = 12;
+          x.beginPath(); x.moveTo(-12, -6); x.lineTo(4, -10); x.lineTo(12, 2); x.lineTo(-2, 9); x.lineTo(-10, 4); x.fill();
+        }
+      }
+      x.restore();
+    }
+  }
+
+  // two straight segments with the joint pushed outward (knee / elbow)
+  function limb(ax, ay, bx, by, out, w) {
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+    const jx = mx + (-dy / len) * out, jy = my + (dx / len) * out;
+    x.lineWidth = w; x.beginPath(); x.moveTo(ax, ay); x.lineTo(jx, jy); x.lineTo(bx, by); x.stroke();
+  }
+
+  function climber(run, now) {
+    const handsY = sy(dh + OFF);
+    let lean = 0, rot = 0, jit = 0;
+    const ev = run.mode === 'event' ? run.ev : null;
+    if (ev && ev.type === 'gust') lean = (ev.side === 'L' ? 1 : -1) * (26 + Math.sin(now / 60) * 8) * (1 - ev.got / ev.count * 0.7);
+    if (ev && ev.type === 'bird') lean = (ev.need === 'L' ? -1 : 1) * 6;
+    if (ev && (ev.type === 'slip' || ev.type === 'rust')) jit = Math.sin(now / 25) * 4;
+    if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : (now - run.fall.t0) / 260;
+    const side = run.lastSide === 'L' ? -1 : 1;
+
+    const X0 = x; if (use3d) x = rig;
+    x.save();
+    x.translate(cx + lean + jit, handsY);
+    if (run.mode === 'falling') { x.translate(0, 90); x.rotate(rot); x.translate(0, -90); }
+    if (run.mode === 'down') { x.translate(0, 150); x.rotate(Math.PI / 2 * 0.95); x.translate(0, -150); }
+    x.strokeStyle = '#14101a'; x.fillStyle = '#14101a'; x.lineCap = 'round'; x.lineJoin = 'round';
+
+    const slipping = ev && ev.type === 'slip';
+    const drop = slipping ? 22 + Math.sin(now / 40) * 4 : 0;
+    const flail = run.mode === 'falling' || run.mode === 'down';
+    // climbing motion: the new hand reaches up to its hold, the body pulls up after it, a foot steps
+    const climbing = run.mode === 'climb' || run.mode === 'event';
+    const p = climbing ? clamp((now - grabT) / 150) : 1, e = 1 - (1 - p) * (1 - p);
+    const reachY = -(run.h - dh) * RUNG; // where the hold is right now (the camera is still catching up)
+    const breathe = p >= 1 && run.mode === 'climb' ? Math.sin(now / 420) * 2 : 0;
+    // hand targets
+    let hU = [side * (HOLDX - 8 + Math.sin(Math.PI * p) * 16), RUNG * (1 - e) + reachY * e], hD = [-side * (HOLDX - 8), RUNG + reachY * 0.3];
+    if (slipping) { hU = [side * 70, -10]; hD = [-side * 95, 40 + Math.sin(now / 50) * 20]; }
+    if (ev && ev.type === 'rust') { hU = [side * 80, 30 + Math.sin(now / 30) * 10]; hD = [-side * (HOLDX - 8), RUNG]; }
+    if (flail) { hU = [-90, -30 + Math.sin(now / 70) * 30]; hD = [90, -20 + Math.cos(now / 70) * 30]; }
+    const sh = 62 + drop + (1 - e) * 12 + breathe; // shoulders lag behind the reaching hand
+    // legs (feet on rungs)
+    const hip = sh + 78;
+    const step = Math.sin(Math.PI * p);
+    let fA = [side * 34, hip + 70 - breathe], fB = [-side * (34 + step * 14), hip + 25 - step * 26 - breathe];
+    if (slipping) { fA = [side * 50, hip + 90]; fB = [-side * 60, hip + 70]; }
+    if (flail) { fA = [-60, hip + 70 + Math.sin(now / 80) * 20]; fB = [60, hip + 60]; }
+    const knee = (f) => (f[0] >= 0 ? -1 : 1) * 16;
+    limb(side * 6, hip, fA[0], fA[1], knee(fA), 12);
+    limb(-side * 6, hip, fB[0], fB[1], knee(fB), 12);
+    // torso
+    x.lineWidth = 16; x.beginPath(); x.moveTo(0, sh); x.lineTo(0, hip); x.stroke();
+    // backpack (we see the climber from behind)
+    x.fillStyle = '#3d6b8a'; x.beginPath(); x.roundRect(-16, sh + 8, 32, 46, 6); x.fill();
+    x.fillStyle = '#2c5068'; x.fillRect(-16, sh + 30, 32, 5);
+    // arms
+    x.strokeStyle = '#14101a';
+    const hl = hU[0] < 0 ? hU : hD, hr = hU[0] < 0 ? hD : hU;
+    limb(-10, sh + 4, hl[0], hl[1], 14, 10);
+    limb(10, sh + 4, hr[0], hr[1], -14, 10);
+    // gloves
+    x.fillStyle = '#e0a321';
+    for (const h of [hU, hD]) { x.beginPath(); x.arc(h[0], h[1], 7, 0, 7); x.fill(); }
+    // head + helmet
+    x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
+    x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
+    x.restore();
+    x = X0;
+
+    if (slipping) {
+      x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 3;
+      for (const dx of [-80, 95, -60]) { x.beginPath(); x.moveTo(cx + dx, handsY - 20); x.lineTo(cx + dx, handsY + 30); x.stroke(); }
+    }
+  }
+
+  // ---------- finishing cutscene ----------
+  // 0–0.7 s pull up over the edge, 0.7–1.3 s stand up, then cheer and plant a flag while the camera pulls back.
+  function finale(now) {
+    const T = (now - wonAt) / 1000;
+    const py = sy(TOP + OFF + 0.5) - 10; // platform floor
+    if (T < 0.7) { // hanging on the edge, pulling up
+      const k = T / 0.7, e = k * k * (3 - 2 * k);
+      figure(cx, py + 150 * (1 - e) + 20, 0.35 + e * 0.15, now, 'pull', e);
+      return;
+    }
+    const st = clamp((T - 0.7) / 0.6);
+    figure(cx - 75 * st, py, 0.5 + st * 0.5, now, T > 1.3 ? 'cheer' : 'stand', T);
+    // flag planted at 1.8 s
+    if (T > 1.8) {
+      const fx = cx - 160, k = clamp((T - 1.8) / 0.25);
+      x.strokeStyle = '#d8d2de'; x.lineWidth = 4;
+      x.beginPath(); x.moveTo(fx, py); x.lineTo(fx, py - 120 * k); x.stroke();
+      if (k >= 1) {
+        x.fillStyle = '#ff8a1f';
+        x.beginPath(); x.moveTo(fx, py - 120);
+        for (let i = 0; i <= 6; i++) x.lineTo(fx + i * 12, py - 120 + Math.sin(now / 110 + i * 0.9) * 5 * (i / 6));
+        for (let i = 6; i >= 0; i--) x.lineTo(fx + i * 12, py - 86 + Math.sin(now / 110 + i * 0.9) * 5 * (i / 6));
+        x.fill();
+      }
+    }
+  }
+
+  // A standing / pulling-up climber seen from behind. feetY = where the feet are, up = 0..1 how straight.
+  function figure(fx, feetY, up, now, pose, k) {
+    const X0 = x; if (use3d) x = rig;
+    x.save(); x.translate(fx, feetY);
+    x.strokeStyle = '#14101a'; x.fillStyle = '#14101a'; x.lineCap = 'round'; x.lineJoin = 'round';
+    const hip = -150 * up, sh = hip - 78;
+    let hl, hr;
+    if (pose === 'pull') { const ey = -(feetY - (sy(TOP + OFF + 0.5) - 10)); hl = [-70, ey]; hr = [70, ey]; }
+    else if (pose === 'stand') { hl = [-34, sh + 70]; hr = [34, sh + 70]; }
+    else { const w = Math.sin(now / 160) * 14; hl = [-64 - w, sh - 66 + w * 0.5]; hr = [64 + w, sh - 66 - w * 0.5]; }
+    // legs
+    if (pose === 'pull') { limb(-6, hip, -40, hip + 90, 16, 12); limb(6, hip, 30, hip + 70, -16, 12); }
+    else { limb(-6, hip, -22, 0, (1 - up) * 50 + 4, 12); limb(6, hip, 22, 0, -(1 - up) * 50 - 4, 12); }
+    x.lineWidth = 16; x.beginPath(); x.moveTo(0, sh); x.lineTo(0, hip); x.stroke();
+    x.fillStyle = '#3d6b8a'; x.beginPath(); x.roundRect(-16, sh + 8, 32, 46, 6); x.fill();
+    x.fillStyle = '#2c5068'; x.fillRect(-16, sh + 30, 32, 5);
+    limb(-10, sh + 4, hl[0], hl[1], 14, 10);
+    limb(10, sh + 4, hr[0], hr[1], -14, 10);
+    x.fillStyle = '#e0a321';
+    for (const h of [hl, hr]) { x.beginPath(); x.arc(h[0], h[1], 7, 0, 7); x.fill(); }
+    x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
+    x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
+    x.restore();
+    x = X0;
+  }
+
+  // sunrise behind the tower while the camera pulls back
+  function dawn(now) {
+    const T = (now - wonAt) / 1000, k = clamp((T - 1.2) / 3.5);
+    if (k <= 0) return;
+    const g = x.createLinearGradient(0, 0, 0, LH);
+    g.addColorStop(0, `rgba(40,60,130,${0.55 * k})`); g.addColorStop(0.6, `rgba(230,120,110,${0.55 * k})`); g.addColorStop(1, `rgba(255,190,120,${0.8 * k})`);
+    x.fillStyle = g; x.fillRect(0, 0, LW, LH);
+    const sunY = LH * (1.05 - 0.22 * k);
+    x.save(); x.shadowColor = '#ffd28a'; x.shadowBlur = 120; x.fillStyle = `rgba(255,226,166,${k})`;
+    x.beginPath(); x.arc(LW * 0.8, sunY, 90, 0, 7); x.fill(); x.restore();
+  }
+
+  function bird(run, now) {
+    const draw = (bx, by, dir, flap) => {
+      x.save(); x.translate(bx, by); x.scale(dir, 1);
+      x.shadowColor = 'rgba(255,220,200,.9)'; x.shadowBlur = 10;
+      x.fillStyle = '#1a1218';
+      x.beginPath(); x.ellipse(0, 0, 26, 9, 0, 0, 7); x.fill();
+      x.beginPath(); x.arc(24, -6, 8, 0, 7); x.fill();
+      x.fillStyle = '#d9a04a'; x.beginPath(); x.moveTo(30, -6); x.lineTo(44, -2); x.lineTo(30, -1); x.fill();
+      x.fillStyle = '#1a1218';
+      const w = Math.sin(flap) * 34;
+      x.beginPath(); x.moveTo(-6, -2); x.quadraticCurveTo(-20, -30 - w, -60, -20 - w); x.lineTo(-20, 4); x.fill();
+      x.restore();
+    };
+    if (run.mode === 'event' && run.ev.type === 'bird') {
+      const ev = run.ev, p = clamp((now - ev.t0) / ev.window), sd = ev.side === 'L' ? -1 : 1;
+      const bx = cx + sd * (60 + (LW * 0.55) * (1 - p)), by = sy(dh + OFF) + 20 + Math.sin(now / 120) * 10;
+      draw(bx, by, -sd, now / 70);
+      if (p < 0.5) { // warning at the screen edge
+        x.fillStyle = `rgba(255,80,60,${0.6 + 0.4 * Math.sin(now / 50)})`; x.font = 'bold 70px system-ui, sans-serif'; x.textAlign = 'center';
+        x.fillText('!', sd < 0 ? 40 : LW - 40, by + 25);
+      }
+    }
+    for (const f of flyby) {
+      const sd = f.side === 'L' ? -1 : 1;
+      draw(cx + sd * 60 - sd * f.t * 1400, sy(f.m) - f.t * 120, -sd, now / 70);
+    }
+  }
+
+  function weather(run, now, dt, f) {
+    const ev = run.mode === 'event' ? run.ev : null;
+    const gust = ev && ev.type === 'gust';
+    const dir = gust ? (ev.side === 'L' ? 1 : -1) : 1;
+    const n = Math.floor(6 + f * 18 + (gust ? 40 : 0));
+    x.strokeStyle = `rgba(255,255,255,${gust ? 0.35 : 0.15})`; x.lineWidth = 2;
+    for (let i = 0; i < n; i++) {
+      const sp = gust ? 2.6 : 0.6;
+      const px = (((i * 137.1 + now * sp * dir) % (LW + 300)) + LW + 300) % (LW + 300) - 150;
+      const py = (i * 97.3 + Math.sin(i) * 40) % LH;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px - dir * (gust ? 220 : 110), py + 8); x.stroke();
+    }
+    if (dh >= ZONES[4].from - 15) { // storm: rain + lightning
+      const k = clamp((dh - ZONES[4].from + 15) / 15);
+      x.strokeStyle = `rgba(180,200,255,${0.35 * k})`; x.lineWidth = 1.5;
+      for (let i = 0; i < 120 * k; i++) {
+        const px = (i * 53.7 + now * 0.3) % LW, py = (i * 91.3 + now * 1.6) % LH;
+        x.beginPath(); x.moveTo(px, py); x.lineTo(px - 8, py + 26); x.stroke();
+      }
+      if (now > nextBolt) {
+        if (nextBolt) { flash = 1; hooks.thunder && hooks.thunder(); }
+        nextBolt = now + 2500 + Math.random() * 4500;
+      }
+    }
+    if (flash > 0) {
+      x.fillStyle = `rgba(220,230,255,${flash * 0.7})`; x.fillRect(0, 0, LW, LH);
+      flash = Math.max(0, flash - dt * 2.2);
+    }
+  }
+
+  function particles(dt, show = true) {
+    parts = parts.filter((p) => (p.t += dt) < p.life);
+    if (show) for (const p of parts) {
+      p.x += p.vx * dt; p.m += p.vm * dt; p.vm -= 14 * dt;
+      x.globalAlpha = 1 - p.t / p.life; x.fillStyle = p.color; x.fillRect(p.x, sy(p.m), p.size, p.size);
+    }
+    x.globalAlpha = 1;
+    flyby = flyby.filter((f) => (f.t += dt) < 1.2);
+  }
+
+  function vignette(adren, now) {
+    const pulse = adren > 0 ? 0.5 + 0.5 * Math.sin(now / (600 - adren * 280) * Math.PI * 2) : 0;
+    const a = 0.35 + adren * (0.25 + pulse * 0.2);
+    const g = x.createRadialGradient(LW / 2, LH / 2, LH * 0.35, LW / 2, LH / 2, Math.max(LW, LH) * 0.75);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(${Math.round(40 + adren * 120)},0,0,${a})`);
+    x.fillStyle = g; x.fillRect(0, 0, LW, LH);
+  }
+
+  // ---------- frame ----------
+  function draw(run, now, dt, st) {
+    const target = run.mode === 'falling' ? fallHeight(run, now) : run.mode === 'down' ? run.fall.to : run.h;
+    if (run.mode === 'falling' || run.mode === 'down' || prevMode === 'down') dh = target;
+    else dh += (target - dh) * Math.min(1, dt * 24);
+    prevMode = run.mode;
+    if (run.h !== lastH) { if (run.h > lastH) grabT = now; lastH = run.h; }
+    if (run.mode === 'won') { if (wonAt === null) wonAt = now; } else wonAt = null;
+    const T = wonAt === null ? 0 : (now - wonAt) / 1000;
+    const zk = clamp((T - 2) / 3.2);
+    zoom = 1 - 0.55 * zk * zk * (3 - 2 * zk);
+    const f = clamp(dh / TOP);
+
+    const first = st.view === 'fp' && wonAt === null; // the finishing cutscene always plays in side view
+
+    use3d = !!g3 && !first && !slow3d;
+    if (use3d && !force3d && dt > 0 && dt < 0.5 && perfN < 150) {
+      perfT += dt; perfN++;
+      if (perfN === 150 && perfT / perfN > 0.04) { slow3d = true; use3d = false; } // under ~25 fps
+    }
+    if (g3) { glCanvas.style.visibility = use3d ? 'visible' : 'hidden'; backCanvas.style.visibility = use3d ? 'visible' : 'hidden'; }
+
+    // background: on its own layer behind the 3D mast, or straight onto the one canvas
+    x = use3d ? back : front;
+    x.setTransform(s * dpr, 0, 0, s * dpr, 0, 0);
+    sky(f, now);
+    if (wonAt !== null) dawn(now);
+    if (!first) { farGround(f); cloudsBehind(); }
+    if (use3d) { x = front; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, canvas.width, canvas.height); x.setTransform(s * dpr, 0, 0, s * dpr, 0, 0); }
+
+    x.save();
+    if (shake > 0 && st.shake) x.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    shake = Math.max(0, shake - dt * 30);
+    const ev = run.mode === 'event' ? run.ev : null;
+    const targetSway = ev && ev.type === 'gust' ? (ev.side === 'L' ? 1 : -1) * 0.025 : Math.sin(now / 1800) * 0.004 * f;
+    sway += (targetSway - sway) * Math.min(1, dt * 4);
+    if (first) {
+      particles(dt, false);
+      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG });
+      x.restore();
+      weather(run, now, dt, f);
+      vignette(st.adren, now);
+      return;
+    }
+    x.translate(cx, LH); x.rotate(sway); x.translate(-cx, -LH);
+    if (zoom < 1) { const py = sy(TOP + OFF); x.translate(cx, py); x.scale(zoom, zoom); x.translate(-cx, -py); }
+
+    if (use3d) {
+      const M = x.getTransform(), inv = M.inverse();
+      const plane = (X, Y) => { const p = M.transformPoint(new DOMPoint(cx + X * RUNG, sy(Y))); return [p.x, p.y]; };
+      // climber: the same drawing code, recorded as 3D parts
+      rig.begin((lx, ly) => [(lx - cx) / RUNG, dh + OFF - (ly - anchorY) / RUNG], depthOf);
+      if (wonAt !== null) finale(now); else climber(run, now);
+      g3.frame({ plane, f, now, flash, holds: holdList(run), shapes: rig.shapes() });
+      const proj = (X, Y, Z) => { const p = g3.project(X, Y, Z); if (!p) return null; const q = inv.transformPoint(new DOMPoint(p[0], p[1])); return [q.x, q.y]; };
+      lights3d(now, proj);
+      recordLine(st.record);
+      holdRings(run, now, proj);
+      warnings(run, now);
+    } else {
+      nearGround();
+      tower(run, now);
+      recordLine(st.record);
+      holds(run, now);
+      warnings(run, now);
+      if (wonAt !== null) finale(now); else climber(run, now);
+    }
+    bird(run, now);
+    particles(dt);
+    x.restore();
+
+    cloudsFront();
+    if (wonAt === null || T < 1.2) weather(run, now, dt, f);
+    vignette(st.adren, now);
+  }
+
+  // ---------- 3D helpers (2D bits drawn on top of the 3D mast) ----------
+  function holdList(run) {
+    const out = [];
+    if (run.mode === 'falling' || run.mode === 'down' || wonAt !== null) return out;
+    const c = run.course;
+    let look = ZONES[zoneAt(run.h)].look;
+    if (flash > 0.3) look += 4;
+    for (let k = look; k >= 1; k--) {
+      const i = run.h + k;
+      if (i > TOP) continue;
+      const e = c.events[i] && !run.done.has(i) ? c.events[i].type : null;
+      out.push({ i, X: (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel',
+        next: k === 1 && run.mode === 'climb', alpha: k === 1 ? 1 : clamp(1.05 - k * 0.13, 0.25) });
+    }
+    return out;
+  }
+
+  // pulsing ring around the hold you need next, so it still pops at a glance
+  function holdRings(run, now, proj) {
+    for (const h of holdList(run)) {
+      if (!h.next) continue;
+      const p = proj(h.X, h.Y, 0.32);
+      if (!p) continue;
+      const k = 0.5 + 0.5 * Math.sin(now / 110), w = 66, hh = 36;
+      x.save();
+      x.strokeStyle = `rgba(125,255,176,${h.kind === 'steel' ? 0.45 + k * 0.5 : 1})`; x.lineWidth = h.kind === 'steel' ? 2.5 : 3.5;
+      x.shadowColor = '#7dffb0'; x.shadowBlur = 10 + k * 10;
+      x.beginPath(); x.roundRect(p[0] - w / 2, p[1] - hh / 2, w, hh, hh / 2); x.stroke();
+      x.restore();
+    }
+  }
+
+  // glow + labels for the aviation lights (the lamps themselves are 3D)
+  function lights3d(now, proj) {
+    const blink = (now % 1500) < 900;
+    if (!blink) return;
+    for (let m = 50; m <= TOP; m += 50) {
+      const y = sy(m + OFF);
+      if (y < -200 / zoom || y > LH + 200 / zoom) continue;
+      x.save(); x.fillStyle = 'rgba(255,60,40,.9)'; x.shadowColor = '#ff2020'; x.shadowBlur = 30;
+      for (const [lx, lz] of g3.legs) {
+        const p = proj(lx, m + OFF, lz + (lz === 0 ? 0.25 : -0.25));
+        if (p) { x.beginPath(); x.arc(p[0], p[1], lz === 0 ? 6 : 4, 0, 7); x.fill(); }
+      }
+      x.restore();
+      const p = proj(HW / RUNG, m + OFF, 0);
+      if (p) { x.fillStyle = 'rgba(255,255,255,.4)'; x.font = 'bold 16px system-ui, sans-serif'; x.textAlign = 'left'; x.fillText(m + ' m', p[0] + 18, p[1] + 5); }
+    }
+    const b = proj(0, g3.YT + 8.6, g3.ZC);
+    if (b) { x.save(); x.fillStyle = 'rgba(255,70,50,.9)'; x.shadowColor = '#ff2020'; x.shadowBlur = 50; x.beginPath(); x.arc(b[0], b[1], 8, 0, 7); x.fill(); x.restore(); }
+  }
+
+  resize();
+  window.addEventListener('resize', resize);
+  return { draw, onResult, resize, get height() { return dh; } };
+}

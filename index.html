@@ -56,6 +56,11 @@
     #prompt .barw { margin: 16px auto 0; width: 220px; height: 10px; border-radius: 5px; background: rgba(255,255,255,.25); overflow: hidden; }
     #prompt .barw i { display: block; height: 100%; background: var(--red); }
     #prompt.pop { animation: pop .18s ease-out; }
+    #prompt .k.word { font-size: 26px; letter-spacing: 2px; }
+    #pRing { display: none; position: absolute; inset: -6px; border-radius: 26px; border: 5px solid #fff; pointer-events: none; }
+    #prompt.beat #pRing { display: block; }
+    #prompt .k.hit { animation: hit .25s ease-out; }
+    @keyframes hit { 0% { background: var(--green); transform: scale(1.12); } 100% { background: #fff; transform: scale(1); } }
     @keyframes pop { from { transform: translateX(-50%) scale(1.35); } }
 
     .banner { position: absolute; left: 0; right: 0; top: 16%; text-align: center; font-weight: 900; letter-spacing: 10px; opacity: 0; transition: opacity .3s; }
@@ -90,6 +95,9 @@
     .mid span { font-size: 10px; font-weight: 900; letter-spacing: 2px; opacity: .8; margin-top: -2px; }
     .mid[data-pad="U"] { bottom: calc(max(30px, env(safe-area-inset-bottom)) + 96px); }
     .mid[data-pad="D"] { bottom: max(30px, env(safe-area-inset-bottom)); }
+    /* duck (bird) above the ← ring, brace (wind) above the → ring */
+    .mid[data-pad="B"], .mid[data-pad="G"] { transform: none; bottom: calc(max(30px, env(safe-area-inset-bottom)) + 136px); }
+    .mid[data-pad="B"] { left: 48px; } .mid[data-pad="G"] { left: auto; right: 48px; }
     .mid.down { background: linear-gradient(rgba(255,120,90,.7), rgba(255,74,58,.45)); border-color: var(--red); box-shadow: 0 0 26px rgba(255,74,58,.6); }
     .mid.down:not(.want) { filter: brightness(1.1); }
     /* during an event the button you need pulses */
@@ -100,6 +108,7 @@
       .mid { transform: none; width: 76px; height: 76px; }
       .mid[data-pad="U"] { left: auto; right: 168px; bottom: calc(max(30px, env(safe-area-inset-bottom)) + 22px); }
       .mid[data-pad="D"] { left: 168px; bottom: calc(max(30px, env(safe-area-inset-bottom)) + 22px); }
+      .mid[data-pad="B"] { left: 52px; } .mid[data-pad="G"] { right: 52px; }
     }
     /* narrow screens: compact HUD */
     @media (max-width: 620px) {
@@ -116,6 +125,8 @@
       .mid { width: 68px; height: 68px; border-radius: 20px; }
       .mid span { font-size: 8px; letter-spacing: 1px; }
       .mid svg { width: 30px; height: 30px; }
+      .mid[data-pad="B"], .mid[data-pad="G"] { bottom: calc(max(30px, env(safe-area-inset-bottom)) + 108px); }
+      .mid[data-pad="B"] { left: 44px; } .mid[data-pad="G"] { right: 44px; }
       #cine .cine-t { top: 12vh; }
       #cine .cine-t b { font-size: 10vw; letter-spacing: 4px; white-space: nowrap; }
       #cine .cine-t small { font-size: 11px; letter-spacing: 4px; }
@@ -207,6 +218,8 @@
     <div class="pad" data-pad="R"><div class="ring"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></div></div>
     <div class="mid" data-pad="U"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 15l7-7 7 7"/></svg><span>CATCH</span></div>
     <div class="mid" data-pad="D"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg><span>GRAB</span></div>
+    <div class="mid" data-pad="B"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9c3-3 6-3 8 0 2-3 5-3 8 0"/><path d="M12 14v6M8 17l4 3 4-3"/></svg><span>DUCK</span></div>
+    <div class="mid" data-pad="G"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg><span>BRACE</span></div>
   </div>
 
   <div id="hud" class="hidden shadow">
@@ -220,7 +233,7 @@
       <button id="pauseBtn" aria-label="Pause">❚❚</button>
     </div>
     <div id="prog"><small>0</small><div class="track" id="progTrack"><i id="barFill"></i><em id="barRec"></em></div><small>600</small><span id="progPct">0%</span></div>
-    <div id="prompt" class="hidden"><div class="t" id="pT"></div><div class="s" id="pS"></div><div class="k"><span id="pK"></span><sup id="pN"></sup></div><div class="barw"><i id="pBar"></i></div></div>
+    <div id="prompt" class="hidden"><div class="t" id="pT"></div><div class="s" id="pS"></div><div class="k"><span id="pK"></span><sup id="pN"></sup><i id="pRing"></i></div><div class="barw"><i id="pBar"></i></div></div>
     <div id="recBanner" class="banner">NEW RECORD</div>
     <div id="zoneBanner" class="banner"><small id="zoneNum"></small><span id="zoneName"></span></div>
     <div id="hint" class="hidden"></div>
@@ -237,10 +250,10 @@
       <h1>MAST</h1>
       <p class="sub">600 M. ONE LADDER. DON'T LET GO.</p>
       <button class="btn main" data-go="climb">CLIMB</button>
-      <button class="btn" data-go="safe">SAFE MODE<small class="note">A MISTAKE ONLY COSTS 5 M</small></button>
+      <div class="row"><button class="btn" data-go="safe">SAFE MODE<small class="note">A MISTAKE COSTS 5 M</small></button><button class="btn" data-go="random">RANDOM<small class="note">NEW TOWER EVERY TRY</small></button></div>
       <div class="row"><button class="btn" data-go="practice">PRACTICE</button><button class="btn" data-go="howto">HOW TO</button></div>
       <div class="row"><button class="btn" id="mView">👁 SIDE VIEW</button><button class="btn" data-go="settings">SETTINGS</button></div>
-      <div class="statline"><div>RECORD<b id="mRec">0 m</b></div><div>SAFE<b id="mSafe">0 m</b></div><div>BEST TIME<b id="mTime">—</b></div><div>ATTEMPTS<b id="mAtt">0</b></div></div>
+      <div class="statline"><div>RECORD<b id="mRec">0 m</b></div><div>SAFE<b id="mSafe">0 m</b></div><div>RANDOM<b id="mRandom">0 m</b></div><div>BEST TIME<b id="mTime">—</b></div><div>ATTEMPTS<b id="mAtt">0</b></div></div>
     </div>
   </section>
 
@@ -252,16 +265,17 @@
         <li><b>No speed limit.</b> The faster you press, the faster you climb.</li>
         <li><b>Wrong side = you fall. All the way down.</b></li>
         <li><b>Safe mode:</b> a mistake only drops you 5 m and you keep climbing. It has its own record.</li>
+        <li><b>Random:</b> a brand-new tower every attempt, so you can't learn it. It has its own record.</li>
         <li>Things go wrong even when you do everything right:
           <ul>
             <li><b>SLIP!</b> — press <kbd>↑</kbd> to catch yourself. Slippery holds are icy blue and drip.</li>
             <li><b>RUNG BREAKS!</b> — press <kbd>↓</kbd> to grab the one below. Rusty holds are brown.</li>
-            <li><b>GUST!</b> — press the side <i>away</i> from the wind, several times.</li>
-            <li><b>BIRD!</b> — press the side away from the bird to dodge.</li>
+            <li><b>GUST!</b> — press <kbd>Q</kbd> / <b>BRACE</b> <i>on the beat</i>: each time the ring closes on the key (you hear a tick). Too early, too late or mashing = blown off.</li>
+            <li><b>BIRD!</b> — press <kbd>E</kbd> / <b>DUCK</b> to duck under it.</li>
           </ul>
         </li>
         <li><b>Every encounter shows up before you reach it:</b> blue dripping holds slip, brown holds break, wind swirls on the side mean a gust is coming from there, a bird sitting on the tower will fly at you from its side.</li>
-        <li>The tower is the same every time. Learn it.</li>
+        <li>The tower is the same every time (except in Random). Learn it.</li>
         <li id="howKeys">Keyboard: <kbd>A</kbd>/<kbd>D</kbd> work too, <kbd>W</kbd>/<kbd>Space</kbd> = ↑, <kbd>S</kbd> = ↓, <kbd>R</kbd> restart, <kbd>Esc</kbd> pause.</li>
         <li><b>Camera:</b> press <kbd>V</kbd> or tap 👁 to switch between side view and first person (your hands on the ladder, looking up).</li>
       </ul>

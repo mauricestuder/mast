@@ -1,10 +1,12 @@
-// Keyboard + touch → 'L' | 'R' | 'U' | 'D' and a few commands. Keyboard keys can be rebound.
+// Keyboard + touch → 'L' | 'R' | 'U' | 'D' | 'B' (duck: bird) | 'G' (brace: wind) and a few commands.
+// Keyboard keys can be rebound.
 export const DEFAULT_KEYS = {
   L: ['ArrowLeft', 'KeyA'], R: ['ArrowRight', 'KeyD'], U: ['ArrowUp', 'KeyW', 'Space'], D: ['ArrowDown', 'KeyS'],
+  B: ['KeyE'], G: ['KeyQ'],
   pause: ['KeyP'], restart: ['KeyR'], view: ['KeyV'],
 };
-export const ACTIONS = ['L', 'R', 'U', 'D', 'pause', 'restart', 'view'];
-const DIRS = new Set(['L', 'R', 'U', 'D']);
+export const ACTIONS = ['L', 'R', 'U', 'D', 'B', 'G', 'pause', 'restart', 'view'];
+const DIRS = new Set(['L', 'R', 'U', 'D', 'B', 'G']);
 
 let keymap = {};     // code -> action
 let capture = null;  // while rebinding: the next key goes here instead of the game
@@ -14,6 +16,8 @@ export function setBindings(keys) {
   const k = keys || DEFAULT_KEYS;
   keymap = {};
   for (const a of ACTIONS) for (const c of k[a] || []) if (c) keymap[c] = a;
+  // keys saved before an action existed: give it its default keys, unless they're already used
+  for (const a of ACTIONS) if (!k[a]) for (const c of DEFAULT_KEYS[a]) if (!keymap[c]) keymap[c] = a;
 }
 
 /** Hand the next key press to cb(code) instead of the game. */

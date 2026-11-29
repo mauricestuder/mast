@@ -1,10 +1,10 @@
 const KEY = 'mast-save-v1';
 
 const DEFAULTS = {
-  best: 0, bestTime: 0, attempts: 0, safeBest: 0, safeBestTime: 0, safeWins: 0, falls: 0, holds: 0, reached: 0, wins: 0,
+  best: 0, bestTime: 0, attempts: 0, safeBest: 0, safeBestTime: 0, safeWins: 0, randomBest: 0, randomBestTime: 0, randomWins: 0, randomTries: 0, falls: 0, holds: 0, reached: 0, wins: 0,
   settings: { volume: 0.8, shake: true, touch: 'auto', view: 'side', layout: null, keys: null },
-  // layout: null = default, else { size, L, R, U, D: [x, y] as screen fractions }
-  // keys: null = DEFAULT_KEYS, else { L, R, U, D, pause, restart, view: [KeyboardEvent.code, ...] }
+  // layout: null = default, else { size, L, R, U, D, B, G: [x, y] as screen fractions }
+  // keys: null = DEFAULT_KEYS, else { L, R, U, D, B, G, pause, restart, view: [KeyboardEvent.code, ...] }
 };
 
 export function load() {

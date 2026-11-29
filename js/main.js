@@ -1,5 +1,5 @@
 import { buildCourse, TOP, ZONES, zoneAt } from './course.js';
-import { newRun, press, update, speed } from './game.js';
+import { newRun, press, update, speed, beatAt } from './game.js';
 import { createRenderer } from './render.js';
 import { initInput, setBindings, captureNext, cancelCapture, keyLabel, DEFAULT_KEYS, ACTIONS } from './input.js';
 import * as sfx from './audio.js';
@@ -46,13 +46,16 @@ function updatePads() {
 }
 
 // ---------------------------------------------------------------- custom button layout
-const PADS = ['L', 'R', 'U', 'D'];
+const PADS = ['L', 'R', 'U', 'D', 'B', 'G'];
 const padEl = (k) => document.querySelector(`#pads [data-pad="${k}"]`);
 function applyLayout(lay = save.settings.layout) {
   const pads = $('pads');
   pads.classList.toggle('custom', !!lay);
   if (!lay) { for (const k of PADS) padEl(k).style.cssText = ''; return; }
   pads.style.setProperty('--ps', lay.size);
+  // a layout saved before a button existed: put that button where the default layout has it
+  const missing = PADS.filter((k) => !lay[k]);
+  if (missing.length) { const d = defaultLayout(); for (const k of missing) lay[k] = d[k]; }
   for (const k of PADS) { const el = padEl(k); el.style.setProperty('--x', lay[k][0] * 100 + '%'); el.style.setProperty('--y', lay[k][1] * 100 + '%'); }
 }
 // where the default layout puts each button right now, so editing starts from what you know
@@ -97,10 +100,10 @@ for (const k of PADS) {
 }
 
 // ---------------------------------------------------------------- keyboard rebinding
-const KEY_NAMES = { L: 'Left hold', R: 'Right hold', U: 'Catch ↑', D: 'Grab below ↓', pause: 'Pause', restart: 'Restart', view: 'Camera' };
+const KEY_NAMES = { L: 'Left hold', R: 'Right hold', U: 'Catch ↑', D: 'Grab below ↓', B: 'Duck (bird)', G: 'Brace (wind)', pause: 'Pause', restart: 'Restart', view: 'Camera' };
 const SLOTS = 2;
 let editKeys = null;
-const keysNow = () => save.settings.keys || DEFAULT_KEYS;
+const keysNow = () => ({ ...DEFAULT_KEYS, ...save.settings.keys }); // older saves have no keys for newer actions
 /** label of the first key bound to an action, for hints */
 const keyFor = (a) => keyLabel((keysNow()[a] || []).find(Boolean));
 const coarse = () => matchMedia('(pointer: coarse)').matches;
@@ -168,7 +171,7 @@ $('kDone').onclick = () => {
 };
 const kbd = (a) => (keysNow()[a] || []).filter(Boolean).map((c) => `<kbd>${keyLabel(c)}</kbd>`).join('/') || '<kbd>—</kbd>';
 function fillKeyHints() {
-  $('howKeys').innerHTML = `Keyboard: ${kbd('L')} left, ${kbd('R')} right, ${kbd('U')} = ↑, ${kbd('D')} = ↓, ${kbd('restart')} restart, ${kbd('pause')}/<kbd>ESC</kbd> pause. Change them in Settings → Keyboard controls.`;
+  $('howKeys').innerHTML = `Keyboard: ${kbd('L')} left, ${kbd('R')} right, ${kbd('U')} = ↑, ${kbd('D')} = ↓, ${kbd('B')} duck, ${kbd('G')} brace, ${kbd('restart')} restart, ${kbd('pause')}/<kbd>ESC</kbd> pause. Change them in Settings → Keyboard controls.`;
   $('deadKeys').textContent = `OR PRESS ${keyFor('L')} / ${keyFor('R')}`;
 }
 fillKeyHints();
@@ -178,6 +181,7 @@ const fmtTime = (ms) => (ms / 1000).toFixed(1) + ' s';
 function fillMenu() {
   $('mRec').textContent = save.best + ' m';
   $('mSafe').textContent = save.safeBest + ' m';
+  $('mRandom').textContent = save.randomBest + ' m';
   $('mTime').textContent = save.bestTime ? fmtTime(save.bestTime) : '—';
   $('mAtt').textContent = save.attempts;
   run = newRun(course); // idle climber at the bottom behind the menu
@@ -227,7 +231,7 @@ $('sReset').onclick = () => {
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
   sfx.unlock();
   const go = b.dataset.go;
-  if (go === 'climb' || go === 'safe') start(0, go);
+  if (go === 'climb' || go === 'safe' || go === 'random') start(0, go);
   else if (go === 'restart') again();
   else if (go === 'menu') { finishRun(); unpause(); show('menu'); }
   else show(go);
@@ -237,24 +241,29 @@ $('resume').addEventListener('click', () => { unpause(); show('play'); });
 $('dead').addEventListener('pointerdown', (e) => { if (e.target === $('dead') && clock() - deadAt > 400) again(); });
 
 // ---------------------------------------------------------------- run flow
-// kind: 'climb' (one mistake = back to 0), 'safe' (a mistake costs 5 holds), 'practice' (back to section start)
-const kindOf = (r) => (r.safe ? 'safe' : r.practice ? 'practice' : 'climb');
+// kind: 'climb' (one mistake = back to 0), 'safe' (a mistake costs 5 holds), 'practice' (back to section start),
+// 'random' (like climb, but a new random tower every attempt; its own record)
+const kindOf = (r) => (r.random ? 'random' : r.safe ? 'safe' : r.practice ? 'practice' : 'climb');
+const bestOf = (r) => (r.random ? save.randomBest : r.safe ? save.safeBest : save.best);
 const again = () => start(run.start, kindOf(run));
 
 function start(from, kind) {
   endCine(false);
   finishRun();
-  const practice = kind === 'practice', safe = kind === 'safe';
-  run = newRun(course, from, practice, safe);
-  recordAtStart = practice ? 0 : safe ? save.safeBest : save.best;
+  const practice = kind === 'practice', safe = kind === 'safe', random = kind === 'random';
+  run = newRun(random ? buildCourse(1 + Math.floor(Math.random() * 2 ** 31)) : course, from, practice, safe);
+  run.random = random;
+  recordAtStart = practice ? 0 : bestOf(run);
   if (kind === 'climb') save.attempts++;
+  if (random) save.randomTries++;
   storage.store(save);
   lastZone = zoneAt(from);
   $('prompt').classList.add('hidden');
-  $('attL').textContent = safe ? 'SLIPS' : 'ATTEMPT';
-  $('attV').textContent = practice ? 'PRACTICE' : safe ? '0' : save.attempts;
+  $('attL').textContent = safe ? 'SLIPS' : random ? 'TOWER' : 'ATTEMPT';
+  $('attV').textContent = practice ? 'PRACTICE' : safe ? '0' : random ? '#' + save.randomTries : save.attempts;
   $('recV').textContent = practice ? 'PRACTICE'
     : safe ? 'SAFE MODE' + (save.safeBest ? ' · ▲ ' + save.safeBest + ' m' : '')
+    : random ? 'RANDOM TOWER' + (save.randomBest ? ' · ▲ ' + save.randomBest + ' m' : '')
     : (save.best ? '▲ RECORD ' + save.best + ' m' : '');
   hint(from === 0 && save.attempts <= 3 && kind === 'climb' ? (coarse() ? 'TAP ← / → FOR THE GREEN HOLD' : `PRESS ${keyFor('L')} / ${keyFor('R')} FOR THE GREEN HOLD`) : '');
   show('play');
@@ -266,7 +275,8 @@ function finishRun() {
   if (run.saved) return;
   run.saved = true;
   save.reached = Math.max(save.reached, run.maxH);
-  if (run.safe) save.safeBest = Math.max(save.safeBest, Math.min(TOP, run.maxH));
+  if (run.random) save.randomBest = Math.max(save.randomBest, Math.min(TOP, run.maxH));
+  else if (run.safe) save.safeBest = Math.max(save.safeBest, Math.min(TOP, run.maxH));
   else if (!run.practice) save.best = Math.max(save.best, Math.min(TOP, run.maxH));
   storage.store(save);
 }
@@ -297,13 +307,16 @@ function banner(id, ms, zone, zi) {
 const EV_TEXT = {
   slip: ['SLIP!', 'CATCH YOURSELF'],
   rust: ['RUNG BREAKS!', 'GRAB THE ONE BELOW'],
-  gust: ['GUST!', 'HOLD ON'],
-  bird: ['BIRD!', 'DODGE'],
+  gust: ['GUST!', 'BRACE ON THE BEAT'],
+  bird: ['BIRD!', 'DUCK'],
 };
-const ARROW = { L: '←', R: '→', U: '↑', D: '↓' };
+const ARROW = { L: '←', R: '→', U: '↑', D: '↓', B: 'DUCK', G: 'BRACE' };
 const CAUSE = {
   wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD',
 };
+
+let ticked = 0; // beats of the current gust already ticked
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 function handle(r, now) {
   if (!r || r === 'ignore') return;
@@ -326,10 +339,16 @@ function handle(r, now) {
     const ev = run.ev, [t, s] = EV_TEXT[ev.type];
     sfx.alarm(ev.type);
     $('pT').textContent = t; $('pS').textContent = s; $('pK').textContent = coarse() ? ARROW[ev.need] : keyFor(ev.need);
+    $('pK').parentElement.classList.toggle('word', $('pK').textContent.length > 2);
+    $('prompt').classList.toggle('beat', ev.type === 'gust');
+    ticked = 0;
     $('pN').textContent = ev.count > 1 ? '×' + ev.count : '';
     $('pN').classList.toggle('hidden', ev.count <= 1);
     const p = $('prompt'); p.classList.remove('hidden', 'pop'); void p.offsetWidth; p.classList.add('pop');
     document.querySelectorAll('[data-pad]').forEach((m) => m.classList.toggle('want', m.dataset.pad === ev.need));
+  }
+  if (r === 'progress' || (r === 'save' && run.lastEv && run.lastEv.type === 'gust')) {
+    const k = $('pK').parentElement; k.classList.remove('hit'); void k.offsetWidth; k.classList.add('hit');
   }
   if (r === 'progress') {
     sfx.progress();
@@ -362,12 +381,15 @@ function handle(r, now) {
     $('dRecMark').style.left = (recordAtStart / TOP * 100) + '%';
     $('dPct').textContent = Math.floor(h / TOP * 100) + '% OF THE TOWER';
     $('dRec').textContent = run.practice ? 'PRACTICE: ' + ZONES[zoneAt(run.start)].name.toUpperCase()
-      : h > recordAtStart ? 'NEW RECORD!' : `RECORD ${save.best} m · ${Math.max(0, save.best - h)} m SHORT`;
+      : h > recordAtStart ? 'NEW RECORD!' : `${run.random ? 'RANDOM ' : ''}RECORD ${bestOf(run)} m · ${Math.max(0, bestOf(run) - h)} m SHORT`;
     show('dead');
   }
   if (r === 'win') {
     sfx.win();
-    if (run.safe) {
+    if (run.random) {
+      save.randomWins++;
+      if (!save.randomBestTime || run.time < save.randomBestTime) { save.randomBestTime = run.time; run.newBestTime = true; }
+    } else if (run.safe) {
       save.safeWins++;
       if (!save.safeBestTime || run.time < save.safeBestTime) { save.safeBestTime = run.time; run.newBestTime = true; }
     } else if (!run.practice) {
@@ -377,6 +399,7 @@ function handle(r, now) {
     finishRun();
     $('wTime').textContent = fmtTime(run.time);
     $('wInfo').textContent = run.practice ? 'PRACTICE RUN'
+      : run.random ? 'RANDOM TOWER' + (run.newBestTime ? ' · NEW BEST TIME!' : ` · BEST ${fmtTime(save.randomBestTime)}`)
       : run.safe ? `SAFE MODE · ${run.slips} SLIP${run.slips === 1 ? '' : 'S'}` + (run.newBestTime ? ' · NEW BEST TIME!' : ` · BEST ${fmtTime(save.safeBestTime)}`) : (run.newBestTime ? 'NEW BEST TIME! · ' : `BEST ${fmtTime(save.bestTime)} · `) + `ATTEMPT ${save.attempts}`;
     startCine(now);
   }
@@ -386,7 +409,7 @@ function handle(r, now) {
 const CINE_MS = 6800;
 function startCine(now) {
   cineAt = now;
-  $('cineSub').textContent = run.practice ? 'PRACTICE RUN' : run.safe ? 'SAFE MODE' : 'ATTEMPT ' + save.attempts;
+  $('cineSub').textContent = run.practice ? 'PRACTICE RUN' : run.random ? 'RANDOM TOWER' : run.safe ? 'SAFE MODE' : 'ATTEMPT ' + save.attempts;
   $('cine').classList.remove('hidden');
   void $('cine').offsetWidth;
   $('cine').classList.add('on');
@@ -459,6 +482,14 @@ function frame(t) {
     $('barRec').style.display = rec > 0 ? '' : 'none';
     $('barRec').style.left = (rec / TOP * 100) + '%';
     if (run.mode === 'event') $('pBar').style.width = Math.max(0, 100 - (now - run.ev.t0) / run.ev.window * 100) + '%';
+    if (run.mode === 'event' && run.ev.type === 'gust') {
+      // the ring closes in on the key and lands on the beat: press then
+      const ev = run.ev, at = beatAt(ev, ev.got), span = ev.got ? ev.beat : ev.lead;
+      const k = clamp01(1 - (at - now) / span);
+      $('pRing').style.transform = `scale(${1 + (1 - k) * 0.8})`;
+      $('pRing').style.opacity = 0.35 + 0.65 * k;
+      while (ticked < ev.count && now >= beatAt(ev, ticked)) { ticked++; sfx.tick(); }
+    }
   }
   requestAnimationFrame(frame);
 }

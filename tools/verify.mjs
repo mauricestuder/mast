@@ -1,11 +1,26 @@
 // Headless check: the tower can be climbed, and the rules punish what they should.
 // Run: node mast/tools/verify.mjs
 import { buildCourse, TOP, ZONES } from '../js/course.js';
-import { newRun, press, update } from '../js/game.js';
+import { newRun, press, update, beatAt } from '../js/game.js';
 
 const course = buildCourse();
 let fails = 0;
 const ok = (cond, msg) => { if (!cond) { fails++; console.error('FAIL', msg); } };
+
+// A perfect answer to the event running now: one press, or BRACE on each beat of a gust.
+// Returns the time after the last press.
+function answer(run, now) {
+  while (run.mode === 'event') {
+    const ev = run.ev;
+    const t = ev.type === 'gust' ? beatAt(ev, ev.got) : now + 120;
+    ok(update(run, t) === null, `timer fired while answering ${ev.type} at ${run.h}`);
+    const r = press(run, ev.need, t);
+    ok(r !== 'fall', `answering ${ev.type} fell at ${run.h}`);
+    if (r === 'fall') break;
+    now = t;
+  }
+  return now;
+}
 
 // 1. A perfect climber reaches the top.
 {
@@ -13,11 +28,11 @@ const ok = (cond, msg) => { if (!cond) { fails++; console.error('FAIL', msg); } 
   let now = 0, guard = 0;
   while (run.mode !== 'won' && guard++ < 5000) {
     now += 120;
-    const key = run.mode === 'event' ? run.ev.need : course.sides[run.h + 1];
-    const r = press(run, key, now);
+    const r = press(run, course.sides[run.h + 1], now);
     ok(r !== 'fall', `perfect climb fell at ${run.h} (${run.cause})`);
     if (r === 'fall') break;
-    ok(update(run, now) === null, 'timer fired during perfect climb');
+    if (r === 'event') now = answer(run, now);
+    if (run.mode === 'falling') break;
   }
   ok(run.mode === 'won', 'perfect climb did not reach the top');
 }
@@ -49,7 +64,7 @@ for (const type of ['slip', 'rust', 'gust', 'bird']) {
 // 4. Safe mode: a mistake drops 5 holds, then the climb goes on; the failed event fires again.
 {
   const run = newRun(course, 0, false, true);
-  for (let t = 0; run.h < 40; t += 10) { const r = press(run, course.sides[run.h + 1], t); if (r === 'event') for (let g = 0; run.mode === 'event'; g++) press(run, run.ev.need, t + 1 + g); }
+  for (let t = 0; run.h < 40; t += 10) { const r = press(run, course.sides[run.h + 1], t); if (r === 'event') t = answer(run, t); }
   const h = run.h, wrong = course.sides[h + 1] === 'L' ? 'R' : 'L';
   ok(press(run, wrong, 1000) === 'fall' && run.fall.to === h - 5, 'safe fall should drop 5');
   ok(update(run, 1000 + run.fall.dur) === 'caught' && run.mode === 'climb' && run.h === h - 5 && run.slips === 1, 'safe fall should be caught');
@@ -62,7 +77,55 @@ for (const type of ['slip', 'rust', 'gust', 'bird']) {
   ok(press(ev, course.sides[i], 7000) === 'event', 'missed event should come back in safe mode');
 }
 
-// 5. Zones.
+// 5. Fixed buttons: a bird always needs DUCK (B), a gust always BRACE (G), whatever side they come from.
+for (const type of ['bird', 'gust']) {
+  for (const side of ['L', 'R']) {
+    const i = course.events.findIndex((e) => e && e.type === type && e.side === side);
+    if (i < 0) continue;
+    const run = newRun(course, i - 1, true);
+    press(run, course.sides[i], 0);
+    ok(run.ev.need === (type === 'bird' ? 'B' : 'G'), `${type} from ${side} should need ${type === 'bird' ? 'B' : 'G'}`);
+    ok(press(run, 'L', 500) === 'fall' || press(run, 'R', 500) === 'fall' || run.mode === 'falling', `${type}: L/R should not save you`);
+  }
+}
+
+// 6. Wind on the beat: mashing fails, a missed beat fails, on-beat presses pass.
+{
+  const i = course.events.findIndex((e) => e && e.type === 'gust');
+  const start = () => { const r = newRun(course, i - 1, true); press(r, course.sides[i], 0); return r; };
+  const mash = start();
+  let fell = false;
+  for (let t = 100; t < 2000 && !fell; t += 60) fell = press(mash, 'G', t) === 'fall';
+  ok(fell, 'mashing BRACE should blow you off');
+  const late = start();
+  press(late, 'G', beatAt(late.ev, 0));
+  ok(update(late, beatAt(late.ev, 1) + late.ev.win + 1) === 'fall', 'a missed beat should blow you off');
+  const good = start();
+  answer(good, 0);
+  ok(good.mode === 'climb' && good.done.has(i), 'on-beat bracing should get you through the gust');
+  const early = start();
+  ok(press(early, 'G', beatAt(early.ev, 0) - early.ev.win - 40) === 'fall', 'bracing too early should blow you off');
+}
+
+// 7. Random towers: different every seed, and each still has every kind of encounter and can be climbed.
+{
+  const a = buildCourse(1234), b = buildCourse(98765);
+  ok(a.sides.join('') !== b.sides.join(''), 'random towers should differ');
+  for (let n = 0; n < 30; n++) {
+    const c = buildCourse(1 + Math.floor(Math.random() * 2 ** 31));
+    const types = new Set(c.events.filter(Boolean).map((e) => e.type));
+    ok(types.size === 4, 'a random tower lacks an encounter type');
+    const run = newRun(c);
+    let now = 0;
+    while (run.mode !== 'won' && run.mode !== 'falling' && now < 1e7) {
+      now += 120;
+      if (press(run, c.sides[run.h + 1], now) === 'event') now = answer(run, now);
+    }
+    ok(run.mode === 'won', 'a random tower could not be climbed');
+  }
+}
+
+// 8. Zones.
 for (const z of ZONES) ok(z.from < TOP, 'zone outside tower');
 
 if (fails) { console.error(`${fails} check(s) failed`); process.exit(1); }

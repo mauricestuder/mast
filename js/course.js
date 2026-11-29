@@ -38,12 +38,17 @@ function pick(rnd, weights) {
 /** Time to react to an event, in ms. Shrinks the higher you are. */
 export function eventWindow(i, type) {
   const base = 1150 - 520 * (i / TOP);
-  if (type === 'gust') return base * 1.9;
+  if (type === 'gust') return GUST_LEAD + (gustPresses(i) - 1) * gustBeat(i) + gustWin(i);
   if (type === 'bird') return base * 1.25;
   return base;
 }
 
 export function gustPresses(i) { return 3 + Math.floor(i / 160); }
+
+// A gust is braced on the beat: press BRACE as each beat lands, not too early and not too late.
+export const GUST_LEAD = 600;  // ms from the warning to the first beat
+export function gustBeat(i) { return Math.round(540 - 160 * (i / TOP)); }  // ms between beats
+export function gustWin(i) { return i < 120 ? 160 : 130; }                // ± ms around each beat
 
 export function buildCourse(seed = 600) {
   const rnd = mulberry32(seed);

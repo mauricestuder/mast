@@ -1,7 +1,7 @@
 // Rules of a run. No DOM here, so tools/verify.mjs can play it headless.
-// Keys: 'L', 'R', 'U' (catch), 'D' (grab lower).
+// Keys: 'L', 'R', 'U' (catch), 'D' (grab lower), 'B' (duck: bird), 'G' (brace: wind, on the beat).
 
-import { eventWindow, gustPresses } from './course.js';
+import { eventWindow, gustPresses, gustBeat, gustWin, GUST_LEAD } from './course.js';
 
 const GRACE = 90; // ms: a press of the wrong key right as an event starts is forgiven
 
@@ -19,7 +19,8 @@ export function newRun(course, start = 0, practice = false, safe = false) {
 function need(type, side) {
   if (type === 'slip') return 'U';
   if (type === 'rust') return 'D';
-  return side === 'L' ? 'R' : 'L'; // gust/bird: lean away from it
+  if (type === 'bird') return 'B';
+  return 'G'; // gust
 }
 
 function startEvent(run, now) {
@@ -30,6 +31,7 @@ function startEvent(run, now) {
     i: run.h, type: e.type, side: e.side, need: need(e.type, e.side),
     count: e.type === 'gust' ? gustPresses(run.h) : 1, got: 0,
     t0: now, window: eventWindow(run.h, e.type),
+    beat: gustBeat(run.h), win: gustWin(run.h), lead: GUST_LEAD,
   };
   return true;
 }
@@ -66,9 +68,11 @@ export function press(run, key, now) {
     const ev = run.ev;
     if (key !== ev.need) {
       if (now - ev.t0 < GRACE) return 'ignore';
-      if ((ev.type === 'slip' || ev.type === 'rust') && key === run.course.sides[run.h + 1] && now - ev.t0 < GRACE * 2) return 'ignore';
+      if (key === run.course.sides[run.h + 1] && now - ev.t0 < GRACE * 2) return 'ignore';
       return startFall(run, now, ev.type);
     }
+    // wind: only a press on the beat counts; mashing blows you off
+    if (ev.type === 'gust' && Math.abs(now - beatAt(ev, ev.got)) > ev.win) return startFall(run, now, 'gust');
     ev.got++;
     if (ev.got < ev.count) return 'progress';
     if (ev.type === 'slip') run.h = Math.max(run.start, run.h - 2);
@@ -82,9 +86,13 @@ export function press(run, key, now) {
   return 'ignore';
 }
 
+/** When beat k of a gust lands. */
+export function beatAt(ev, k) { return ev.t0 + ev.lead + k * ev.beat; }
+
 /** Advance timers. Returns 'fall' when an event ran out, 'down' when a fall ends,
  *  'caught' when a safe-mode slide ends and the climb goes on. */
 export function update(run, now) {
+  if (run.mode === 'event' && run.ev.type === 'gust' && now > beatAt(run.ev, run.ev.got) + run.ev.win) return startFall(run, now, 'gust');
   if (run.mode === 'event' && now - run.ev.t0 > run.ev.window) return startFall(run, now, run.ev.type);
   if (run.mode === 'falling' && now - run.fall.t0 >= run.fall.dur) {
     if (run.safe) {

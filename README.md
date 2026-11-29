@@ -9,16 +9,17 @@ installed as an app (Share → Add to Home Screen on iPhone). It works offline o
 ## How it plays
 
 - Things go wrong even when you do everything right: **SLIP** → ↑, a **rusty rung breaks** → ↓,
-  **gusts** and **birds** → lean away. Every encounter is signalled ahead.
+  a **bird** → DUCK (E), a **gust** → BRACE (Q) on the beat, each time the ring closes in (mashing gets
+  you blown off). Every encounter is signalled ahead.
 - The tower is the same every attempt, so it can be learned. Five sections:
   The Base, Rust Belt, Crosswind, Vultures, The Storm.
-- **Practice** any section you've reached, or play **safe mode** (a mistake only costs 5 m, with its own record).
+- **Practice** any section you've reached, play **safe mode** (a mistake only costs 5 m), or **random** (a new tower every attempt). Both have their own record.
 - Records and best times are saved. Reaching the top plays a sunrise cutscene.
 
 ## Views and controls
 
 - **3D side view** or **first person** — switch with **V** or the 👁 button.
-- Keyboard: ← → (or A D) climb, ↑ / W / Space catch, ↓ / S grab, P or Esc pause, R restart, V camera.
+- Keyboard: ← → (or A D) climb, ↑ / W / Space catch, ↓ / S grab, E duck, Q brace, P or Esc pause, R restart, V camera.
 - **Settings → Keyboard controls** lets you rebind every key (two keys per action). Esc and Enter always work.
 - Touch buttons show up on phones. **Settings → Edit touch buttons** lets you drag and resize them.
 

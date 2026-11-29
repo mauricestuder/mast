@@ -71,6 +71,7 @@ export function alarm(type) {
 }
 
 export function progress() { tone(700, 'triangle', 0.08, 0.06); }
+export function tick() { tone(1200, 'sine', 0.05, 0.03); } // a gust's beat
 export function save() { tone(660, 'triangle', 0.12, 0.08); tone(990, 'triangle', 0.1, 0.12, 0.06); }
 
 export function fall() {

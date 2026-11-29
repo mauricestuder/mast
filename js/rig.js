@@ -46,8 +46,8 @@ export function createRig() {
     },
     fillText() {}, strokeText() {}, setLineDash() {},
     /** named joints for the modelled climber: pts = { name: [x, y] } in the current transform, z from zOf[name] */
-    pose(pts, zOf) {
-      const o = { t: 'pose' };
+    pose(pts, zOf, extra) {
+      const o = { t: 'pose', ...extra };
       for (const k in pts) o[k] = w3(pt(pts[k][0], pts[k][1]), zOf[k]);
       out.push(o);
     },

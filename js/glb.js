@@ -1,9 +1,9 @@
 // A tiny .glb loader: just enough for models/mast.glb (meshes, node transforms, PBR colours,
-// embedded base-colour textures and vertex colours; no skins or animation). It avoids bundling Three's full
+// embedded base-colour and normal textures, vertex colours and skins; no animation). It avoids bundling Three's full
 // GLTFLoader, so the game stays a handful of files and still works offline.
 
-const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
-const ARRAYS = { 5121: Uint8Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
+const COMPONENTS = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
+const ARRAYS = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array };
 const WRAP = { 33071: 'ClampToEdgeWrapping', 33648: 'MirroredRepeatWrapping', 10497: 'RepeatWrapping' };
 
 /** Fetch and parse a .glb. Resolves to a THREE.Group; `userData.materials` maps material name -> material. */
@@ -57,6 +57,11 @@ export async function loadGLB(THREE, url) {
     });
     const bt = pbr.baseColorTexture;
     if (bt) { mat.map = textures[bt.index].clone(); mat.map.colorSpace = THREE.SRGBColorSpace; mat.map.needsUpdate = true; }
+    const nt = m.normalTexture;
+    if (nt) { // no tangents in the file: Three derives them per pixel, which needs the green channel flipped
+      mat.normalMap = textures[nt.index].clone(); mat.normalMap.colorSpace = THREE.NoColorSpace; mat.normalMap.needsUpdate = true;
+      const k = nt.scale ?? 1; mat.normalScale.set(k, -k);
+    }
     materials[m.name] = mat;
     return mat;
   });
@@ -70,6 +75,12 @@ export async function loadGLB(THREE, url) {
     if (p.attributes.TEXCOORD_0 !== undefined) { const uv = accessor(p.attributes.TEXCOORD_0); g.setAttribute('uv', new THREE.BufferAttribute(uv.array, 2, uv.normalized)); }
     let vc = false;
     if (p.attributes.COLOR_0 !== undefined) { const c = accessor(p.attributes.COLOR_0); g.setAttribute('color', new THREE.BufferAttribute(c.array, c.size, c.normalized)); vc = true; }
+    const skinned = p.attributes.JOINTS_0 !== undefined;
+    if (skinned) {
+      const j = accessor(p.attributes.JOINTS_0), w = accessor(p.attributes.WEIGHTS_0);
+      g.setAttribute('skinIndex', new THREE.BufferAttribute(j.array, 4));
+      g.setAttribute('skinWeight', new THREE.BufferAttribute(w.array, 4, w.normalized));
+    }
     if (p.indices !== undefined) g.setIndex(new THREE.BufferAttribute(accessor(p.indices).array, 1));
     if (p.attributes.NORMAL === undefined) g.computeVertexNormals();
     g.computeBoundingSphere();
@@ -79,11 +90,13 @@ export async function loadGLB(THREE, url) {
       mat = mat[key] || (mat[key] = Object.assign(mat.clone(), { vertexColors: true }));
       if (mat.name) materials[mat.name] = mat;
     }
-    return new THREE.Mesh(g, mat);
+    return skinned ? new THREE.SkinnedMesh(g, mat) : new THREE.Mesh(g, mat);
   }));
 
+  const objs = [];
   const build = (i) => {
     const n = json.nodes[i], o = new THREE.Group();
+    objs[i] = o;
     o.name = n.name || '';
     if (n.matrix) o.matrix.fromArray(n.matrix), o.matrix.decompose(o.position, o.quaternion, o.scale);
     if (n.translation) o.position.fromArray(n.translation);
@@ -96,6 +109,15 @@ export async function loadGLB(THREE, url) {
   const root = new THREE.Group();
   const scn = json.scenes[json.scene ?? 0];
   for (const i of scn.nodes) root.add(build(i));
+  // skins: bind each skinned mesh to its joints in the pose the file was saved in
+  root.updateMatrixWorld(true);
+  (json.nodes || []).forEach((n, i) => {
+    if (n.skin === undefined || !objs[i]) return;
+    const sk = json.skins[n.skin], ibm = accessor(sk.inverseBindMatrices).array;
+    const bones = sk.joints.map((j) => objs[j]);
+    const inv = sk.joints.map((_, k) => new THREE.Matrix4().fromArray(ibm, k * 16));
+    for (const m of objs[i].children) if (m.isSkinnedMesh) m.bind(new THREE.Skeleton(bones, inv), m.matrixWorld);
+  });
   root.userData.materials = materials;
   return root;
 }

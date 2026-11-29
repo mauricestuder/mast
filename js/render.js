@@ -372,10 +372,11 @@ export function createRenderer(canvas, hooks = {}) {
   // The 3D view swaps the stick figure for the modelled climber (models/climber.glb) posed on these joints.
   // Depths (m in front of the ladder): on the ladder the hands are on the holds, the feet on the rungs,
   // and elbows and knees stick out towards the camera; anywhere else the body is upright and flat.
-  const Z_LADDER = { neck: 0.6, pelvis: 0.64, shL: 0.6, shR: 0.6, elL: 0.84, elR: 0.84, hL: 0.4, hR: 0.4,
-    hipA: 0.64, hipB: 0.64, kneeA: 0.92, kneeB: 0.92, footA: 0.36, footB: 0.36 };
+  // (knees point at the ladder, elbows out and back, like a real climber)
+  const Z_LADDER = { neck: 0.75, pelvis: 0.8, shL: 0.75, shR: 0.75, elL: 0.9, elR: 0.9, hL: 0.4, hR: 0.4,
+    hipA: 0.8, hipB: 0.8, kneeA: 0.3, kneeB: 0.3, footA: 0.36, footB: 0.36 };
   const Z_FREE = { neck: 0.5, pelvis: 0.5, shL: 0.5, shR: 0.5, elL: 0.6, elR: 0.6, hL: 0.55, hR: 0.55,
-    hipA: 0.5, hipB: 0.5, kneeA: 0.6, kneeB: 0.6, footA: 0.5, footB: 0.5 };
+    hipA: 0.5, hipB: 0.5, kneeA: 0.4, kneeB: 0.4, footA: 0.5, footB: 0.5 };
   function pose3d(sh, hip, hl, hr, fA, fB, kA, kB, z) {
     if (!x.pose) return;
     const sL = [-22, sh + 6], sR = [22, sh + 6], pA = [fA[0] < fB[0] ? -10 : 10, hip], pB = [-pA[0], hip];
@@ -383,7 +384,7 @@ export function createRenderer(canvas, hooks = {}) {
       shL: sL, elL: joint(sL[0], sL[1], hl[0], hl[1], 14), hL: hl,
       shR: sR, elR: joint(sR[0], sR[1], hr[0], hr[1], -14), hR: hr,
       hipA: pA, kneeA: joint(pA[0], pA[1], fA[0], fA[1], kA), footA: fA,
-      hipB: pB, kneeB: joint(pB[0], pB[1], fB[0], fB[1], kB), footB: fB }, z);
+      hipB: pB, kneeB: joint(pB[0], pB[1], fB[0], fB[1], kB), footB: fB }, z, { ladder: z === Z_LADDER });
   }
 
   function climber(run, now) {

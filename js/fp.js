@@ -1,7 +1,7 @@
 // First-person view: you hang on the ladder and look up the mast.
 // A tiny hand-made 3D renderer on Canvas 2D (no library, so the game still works offline).
 // World units are metres: X across the ladder, Y up (hold i sits at i + OFF), Z away from you.
-import { grip, stub } from './grip.js';
+import { grip, stub, poleClamp } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
 
 const OFF = 2;
@@ -134,14 +134,10 @@ export function createFirstPerson(front, dims) {
     x.fillStyle = 'rgba(150,65,25,.45)';
     for (let m = lo; m <= hi; m++) if ((m * 7919) % 23 === 0) { const sd = m % 2 ? 1 : -1; quad([[sd * W - 0.09, m, -0.01], [sd * W + 0.09, m, -0.01], [sd * W + 0.09, m - 0.55, -0.01], [sd * W - 0.09, m - 0.55, -0.01]]); }
 
-    // ladder
+    // two separate climbing poles, nothing to grab between them
     const lhi = Math.min(TOP + OFF + 0.5, ey + 60);
     x.strokeStyle = '#4a3e52';
-    for (const sd of [-1, 1]) line([sd * LAD, lo, 0], [sd * LAD, lhi, 0], 0.07);
-    for (let m = Math.max(0, Math.floor(ey - 2)); m <= Math.min(lhi, TOP + OFF); m++) {
-      x.globalAlpha = fade(m); line([-LAD, m, 0], [LAD, m, 0], 0.04);
-    }
-    x.globalAlpha = 1;
+    for (const sd of [-1, 1]) line([sd * LAD, lo, 0], [sd * LAD, lhi, 0], 0.08);
 
     // aviation lights every 50 m
     const blink = (now % 1500) < 900;
@@ -229,19 +225,17 @@ export function createFirstPerson(front, dims) {
       const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      // the other side: its bar has snapped off, only a bent stump is left
+      // the other pole: its bar has broken, only a bent or snapped stump is left
       const sX = -X, qs = project(sX, y, z0), qsa = project(sX - hw, y, z0), qsb = project(sX + hw, y, z0);
       if (qs && qsa && qsb) {
         x.strokeStyle = '#2f363e';
-        line([-side * LAD, y, 0], [sX + side * hw * 0.8, y, 0], 0.035);
-        line([sX + side * hw * 0.8, y, 0], [sX + side * hw * 0.8, y, z0], 0.032);
+        line([-side * LAD, y, 0], [-side * LAD, y, z0], 0.05);
         const sw = Math.abs(qsb[0] - qsa[0]);
         stub(x, { cx: qs[0], cy: qs[1], w: sw, h: sw * 0.34, side: -side, i });
       }
-      // bracket back to the rail, and the underside of the grip (we look up at it)
+      // the clamp from the pole out to the bar's outer end
       x.strokeStyle = rusty ? '#5a2a12' : '#2f363e';
-      line([side * LAD, y, 0], [X - side * hw * 0.8, y, 0], 0.035);
-      for (const e of [-1, 1]) line([X + e * hw * 0.8, y, 0], [X + e * hw * 0.8, y, z0], 0.032);
+      line([side * LAD, y, 0], [side * LAD, y, z0], 0.05);
       grip(x, { cx: q[0], cy: q[1], w: Math.abs(qb[0] - qa[0]), h: Math.abs(qb[0] - qa[0]) * 0.34, side, kind, next, now, i });
       x.restore();
     }
@@ -365,8 +359,7 @@ export function createFirstPerson(front, dims) {
     return { draw() {
       x.save();
       x.strokeStyle = kind === 'rust' ? '#5a2a12' : '#2f363e';
-      line([sd * LAD, y, 0], [X - sd * HW * 0.8, y, 0], 0.035);
-      for (const e of [-1, 1]) line([X + e * HW * 0.8, y, 0], [X + e * HW * 0.8, y, Z0], 0.032);
+      line([sd * LAD, y, 0], [sd * LAD, y, Z0], 0.05);
       grip(x, { cx: q[0], cy: q[1], w, h: w * 0.34, side: sd, kind, now, i });
       x.restore();
     }, at: [q[0] - sd * w * 0.12, q[1]], side: sd, h: w * 0.34 };
@@ -394,7 +387,11 @@ export function createFirstPerson(front, dims) {
     // the lower hold is often already below the bottom of the screen: then that hand rests on the
     // ladder rail just under you, where you can still see it
     let low = spot(run.h - 1, -sU);
-    if (!low.bar || low.p[1] > LH * 0.9) low = { p: at(-sU * LAD, run.h + OFF - 0.25, -0.04), bar: null, side: -sU };
+    if (!low.bar || low.p[1] > LH * 0.9) {
+      // the poles stand wide apart: hold the pole a little higher up so the glove stays in view
+      const q = at(-sU * LAD, run.h + OFF + 0.3, -0.04);
+      low = { p: [clamp(q[0], LW * 0.1, LW * 0.9), q[1]], bar: null, side: -sU };
+    }
     let up = top.p, dn = low.p;
     // reach: the new hand travels up from two holds down to the hold just grabbed
     const climbing = run.mode === 'climb' || run.mode === 'event';

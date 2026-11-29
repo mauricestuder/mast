@@ -1,6 +1,6 @@
 // Side view of the mast. Everything is drawn in "logical" pixels: the view is
 // at least 900 tall and 720 wide, and the canvas is scaled to fit any screen.
-import { grip, stub } from './grip.js';
+import { grip, stub, poleClamp } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
 import { fallHeight } from './game.js';
 import { createFirstPerson } from './fp.js';
@@ -11,9 +11,11 @@ export const RUNG = 58;   // pixels per metre (one hold per metre)
 const PX = RUNG / 45;     // the mast is modelled in metres (models/mast.glb), so its sizes on screen grow with RUNG
 const OFF = 2;            // hold i sits at i + OFF metres, so you start on the ladder
 const HW = 170 * PX;      // half width of the mast
-const LAD = 60 * PX;      // half width of the ladder
+const LAD = 116 * PX;     // the two poles (no ladder: nothing to grab in the middle)
 const lerp = (a, b, t) => a + (b - a) * t;
-const HOLDX = 88 * PX;    // holds sit just outside the ladder
+const HOLDX = 94 * PX;    // centre of a bar; bars stick inward from the poles
+const BARW = 44 * PX;     // bar length: from the pole (LAD) inward to LAD - BARW
+const FOOTX = LAD - 30 * PX; // feet against the inside of the poles (the 2D legs are short)
 
 const SKY = [ // [at height fraction, top, middle, bottom]
   [0.0, '#1b2350', '#7a3f6a', '#f6a35c'],
@@ -52,7 +54,7 @@ export function createRenderer(canvas, hooks = {}) {
   let prevMode = 'climb';
   let lastH = 0, grabT = -1e9;  // climbing animation: when the last hold was grabbed
   let wonAt = null, zoom = 1;    // finishing cutscene
-  const fp = createFirstPerson(x, { LAD: LAD / RUNG, HX: HOLDX / RUNG, W: HW / RUNG, HL: HOLDX / 2 / RUNG });
+  const fp = createFirstPerson(x, { LAD: LAD / RUNG, HX: HOLDX / RUNG, W: HW / RUNG, HL: BARW / RUNG });
 
   let sizedW = 0, sizedH = 0;    // window size the canvases were last sized for
   function resize() {
@@ -244,11 +246,9 @@ export function createRenderer(canvas, hooks = {}) {
       x.strokeStyle = steel; x.lineWidth = 14;
       const railTop = Math.max(top, sy(TOP + OFF + 0.5));
       x.beginPath(); x.moveTo(cx - HW, bot); x.lineTo(cx - HW, railTop); x.moveTo(cx + HW, bot); x.lineTo(cx + HW, railTop); x.stroke();
-      // ladder
-      x.strokeStyle = '#3b3040'; x.lineWidth = 7;
+      // two separate climbing poles, no rungs between them
+      x.strokeStyle = '#3b3040'; x.lineWidth = 9;
       x.beginPath(); x.moveTo(cx - LAD, bot); x.lineTo(cx - LAD, railTop); x.moveTo(cx + LAD, bot); x.lineTo(cx + LAD, railTop); x.stroke();
-      x.lineWidth = 5;
-      for (let m = mLo; m <= Math.min(mHi, TOP + OFF); m++) { const y = sy(m); x.beginPath(); x.moveTo(cx - LAD, y); x.lineTo(cx + LAD, y); x.stroke(); }
       // rust streaks (decoration, fixed per metre)
       x.fillStyle = 'rgba(150,65,25,.45)';
       for (let m = mLo; m <= mHi; m++) if ((m * 7919) % 23 === 0) x.fillRect(cx + ((m % 2) ? HW - 5 : -HW - 5), sy(m), 10, 26);
@@ -307,8 +307,10 @@ export function createRenderer(canvas, hooks = {}) {
       const next = k === 1 && run.mode === 'climb';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      stub(x, { cx: cx - side * HOLDX, cy: y, w: 44 * PX, h: 16, side: -side, arm: HOLDX - 22 * PX - LAD, i });
-      grip(x, { cx: hx, cy: y, w: 44 * PX, h: 16, side, arm: HOLDX - 22 * PX - LAD, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
+      stub(x, { cx: cx - side * HOLDX, cy: y, w: BARW, h: 16, side: -side, i });
+      poleClamp(x, { px: cx - side * LAD, cy: y, h: 16 });
+      grip(x, { cx: hx, cy: y, w: BARW, h: 16, side, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
+      poleClamp(x, { px: cx + side * LAD, cy: y, h: 16 });
       x.restore();
     }
   }
@@ -455,10 +457,10 @@ export function createRenderer(canvas, hooks = {}) {
     if (ev && ev.type === 'rust') { hU = [side * 80, 30 + Math.sin(now / 30) * 10]; hD = [-side * (HOLDX - 8 * PX), RUNG]; }
     if (flail) { hU = [-90, -30 + Math.sin(now / 70) * 30]; hD = [90, -20 + Math.cos(now / 70) * 30]; }
     const sh = 62 + drop + (1 - e) * 12 + breathe; // shoulders lag behind the reaching hand
-    // legs (feet on rungs)
-    const hip = sh + 78;
+    // legs: no rungs any more, the feet push against the two poles (stemming)
+    const hip = sh + 78, FX = FOOTX;
     const step = Math.sin(Math.PI * p);
-    let fA = [side * 34, hip + 70 - breathe], fB = [-side * (34 + step * 14), hip + 25 - step * 26 - breathe];
+    let fA = [side * FX, hip + 78 - breathe], fB = [-side * (FX - step * 10), hip + 38 - step * 26 - breathe];
     if (slipping) { fA = [side * 50, hip + 90]; fB = [-side * 60, hip + 70]; }
     if (flail) { fA = [-60, hip + 70 + Math.sin(now / 80) * 20]; fB = [60, hip + 60]; }
     const knee = (f) => (f[0] >= 0 ? -1 : 1) * 16;

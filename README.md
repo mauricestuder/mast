@@ -1,6 +1,6 @@
 # Mast
 
-A hard climbing game: climb a 600 m radio tower by pressing ← / → for the green hold. Every metre has a bar on one side; the other side's bar is broken off.
+A hard climbing game: climb a 600 m radio tower by pressing ← / → for the green hold. There is no ladder, just two separate poles with bars pointing inward; each metre one pole's bar is broken, so you take the other one.
 There's no speed limit, and one wrong press drops you all the way to the ground.
 
 **Play:** https://mauricestuder.github.io/mast/ — works on phones and computers, and can be

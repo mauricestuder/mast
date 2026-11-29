@@ -6,6 +6,7 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { loadGLB } from './glb.js';
+import { stubLook } from './grip.js';
 
 const DCAM = 16; // metres from the camera to the ladder
 const OX = 6.5, OY = -3.5; // camera sits off to the right and a bit low, so you see the mast's side and depth
@@ -96,13 +97,13 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const builtin = []; // the code-built mast; hidden once models/mast.glb has loaded
   builtin.push(instanced(box, steel, members));
 
-  // ladder on the front face, a bit proud of it
+  // no ladder: two separate climbing poles on the front face, a bit proud of it, with nothing
+  // between them. The bars stick inward from the poles. (Shown with the modelled mast too.)
   const LZ = 0.12;
-  const ladder = [beam([-LADm, 0, LZ], [-LADm, YT, LZ], 0.14, 0.2), beam([LADm, 0, LZ], [LADm, YT, LZ], 0.14, 0.2)];
-  for (let m = 1; m < YT; m++) ladder.push(beam([-LADm, m, LZ], [LADm, m, LZ], 0.09));
-  // standoffs tying the ladder to the face every 4 m
-  for (let m = 2; m < YT; m += 4) for (const sx of [-1, 1]) ladder.push(beam([sx * LADm, m, 0], [sx * LADm, m, LZ], 0.1));
-  builtin.push(instanced(cyl, ladderMat, ladder.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5)))));
+  const poles = [beam([-LADm, 0, LZ], [-LADm, YT, LZ], 0.16, 0.22), beam([LADm, 0, LZ], [LADm, YT, LZ], 0.16, 0.22)];
+  // standoffs tying the poles to the face every 4 m
+  for (let m = 2; m < YT; m += 4) for (const sx of [-1, 1]) poles.push(beam([sx * LADm, m, 0], [sx * LADm, m, LZ], 0.1));
+  scene.add(instanced(cyl, ladderMat, poles.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5)))));
 
   // aviation lights every 50 m on all four legs
   const lampOn = new THREE.Color(0xff3a30), lampOff = new THREE.Color(0x3a0808);
@@ -166,6 +167,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     const m = model.userData.materials;
     for (const mat of Object.values(m)) mat.fog = false; // like the code-built mast: never fades into the haze
     model.traverse((o) => { if (o.isMesh && o.material === m.Mast_Lamp) o.material = lampMat; }); // keep the blinking
+    const lad = model.getObjectByName('Mast_Ladder'); if (lad) lad.visible = false; // the poles replace it
     scene.add(model);
     for (const o of builtin) o.visible = false;
   }).catch((err) => console.warn('mast.glb not loaded, using the built-in mast:', err));
@@ -206,7 +208,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       raw: new THREE.MeshStandardMaterial({ color: 0xffa060, emissive: 0x803010, emissiveIntensity: 0.35, metalness: 0.6, roughness: 0.4, transparent: true }),
     };
   }
-  const HL = HXm / 2, HR = 8 / RUNG, HZ = 0.32; // length in metres (fits the modelled ladder), thickness in pixels
+  const HL = 2 * (LADm - HXm), HR = 8 / RUNG, HZ = 0.32; // bar length in metres (pole inward), thickness in pixels
   const holdPool = [];
   function makeHold() {
     const g = new THREE.Group(), mats = holdMats();
@@ -218,14 +220,13 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     const icicles = [0, 1, 2, 3].map((k) => { const c = new THREE.Mesh(cone, mats.icicle); c.position.x = (k - 1.5) * HL * 0.22; return c; });
     // the snapped-off bar on the side you must not grab: a short bent stump with a raw, jagged end
     const stump = new THREE.Group();
-    const stTube = new THREE.Mesh(cylX, mats.dark); stTube.scale.set(HL * 0.42, HR, HR); stTube.position.x = HL * 0.21;
-    const jag = new THREE.Mesh(cone, mats.raw); jag.rotation.z = Math.PI / 2; jag.scale.set(HR * 0.95, HR * 1.6, HR * 0.95); jag.position.x = HL * 0.42 + HR * 0.6;
+    const stTube = new THREE.Mesh(cylX, mats.dark);
+    const jag = new THREE.Mesh(cone, mats.raw); jag.rotation.z = Math.PI / 2; jag.scale.set(HR * 0.95, HR * 1.6, HR * 0.95);
     const stCollar = new THREE.Mesh(cylX, mats.dark); stCollar.scale.set(0.12, HR * 1.25, HR * 1.25); stCollar.position.x = 0.08;
-    const stPost = new THREE.Mesh(box, mats.dark); stPost.scale.set(0.1, 0.1, HZ - LZ); stPost.position.set(0.08, 0, -(HZ - LZ) / 2);
-    stump.add(stTube, jag, stCollar, stPost);
+    stump.add(stTube, jag, stCollar);
     g.add(tube, tape, arm, ...collars, ...posts, ...icicles, stump);
     scene.add(g);
-    return { g, mats, tube, tape, arm, collars, posts, icicles, stump };
+    return { g, mats, tube, tape, arm, collars, posts, icicles, stump, stTube, jag };
   }
   function setHolds(list, now) {
     while (holdPool.length < list.length) holdPool.push(makeHold());
@@ -238,17 +239,21 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       h.tube.material = d.kind === 'rust' ? h.mats.rust : d.kind === 'ice' ? h.mats.ice : h.mats.steel;
       h.tape.visible = d.next && d.kind === 'steel';
       h.mats.tape.emissiveIntensity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(now / 110));
-      // arm from the rail to the inner end of the grip
-      const inner = d.X - side * HL / 2, ax = side * LADm;
-      h.arm.scale.set(Math.abs(inner - ax) + 0.1, 0.12, 0.12); h.arm.position.set((inner + ax) / 2 - d.X, 0, -(HZ - LZ) / 2);
+      // the bar is bolted to its pole at the outer end: a clamp block from the pole out to the bar
+      h.arm.scale.set(0.2, 0.26, HZ - LZ + 0.1); h.arm.position.set(side * LADm - d.X, 0, -(HZ - LZ) / 2);
+      h.posts.forEach((p) => (p.visible = false));
       const br = !!d.broken;
-      h.tube.visible = !br; h.collars.forEach((c) => (c.visible = !br)); h.posts.forEach((p) => (p.visible = !br));
+      h.tube.visible = !br; h.collars.forEach((c) => (c.visible = !br));
       h.stump.visible = br;
       if (br) {
+        // broken: bent down, snapped at a slant, or only a stump left (same look as the 2D views)
+        const { len, bend } = stubLook(d.i), L = HL * len;
         h.tape.visible = false;
-        h.stump.position.x = -side * HL / 2;             // starts at the inner end of where the bar was
-        h.stump.scale.x = side;                           // points outwards
-        h.stump.rotation.z = -side * (0.3 + rnd(d.i * 7) * 0.15); // bent down where it snapped
+        h.stTube.scale.set(L, HR, HR); h.stTube.position.x = L / 2;
+        h.jag.position.x = L + HR * 0.6;
+        h.stump.position.x = side * HL / 2;               // starts at the pole end
+        h.stump.scale.x = -side;                          // points inward
+        h.stump.rotation.z = side * bend;                 // bent down where it snapped
       }
       h.icicles.forEach((c, k) => { c.visible = !br && d.kind === 'ice'; const len = 0.25 + rnd(d.i * 4 + k) * 0.25; c.scale.set(0.06, len, 0.06); c.position.y = -HR - len / 2 + 0.03; });
       for (const m of Object.values(h.mats)) m.opacity = d.alpha * (m === h.mats.icicle ? 0.9 : 1);

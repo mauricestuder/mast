@@ -5,6 +5,7 @@
 // old 2D side view put it.
 
 import * as THREE from '../vendor/three.module.min.js';
+import { loadGLB } from './glb.js';
 
 const DCAM = 16; // metres from the camera to the ladder
 const OX = 6.5, OY = -3.5; // camera sits off to the right and a bit low, so you see the mast's side and depth
@@ -31,8 +32,10 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const sun = new THREE.DirectionalLight(0xffb070, 2.4);
   sun.position.set(10, 5, 9);
   const rim = new THREE.DirectionalLight(0xffd8b0, 1.2);
-  rim.position.set(-6, 4, -12);
+  rim.position.set(12, 2.5, -14); // back light from the setting sun, which the sky draws to the right behind the tower
   scene.add(hemi, sun, sun.target, rim);
+  // the climber is drawn in a second pass (layer 1) on top of the world, so the sand never buries his feet
+  for (const l of [hemi, sun, rim]) l.layers.enable(1);
 
   // ---------- helpers ----------
   const Y = new THREE.Vector3(0, 1, 0);
@@ -90,7 +93,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       members.push(beam([q[0], a, q[1]], [p[0], b, p[1]], 0.14));
     }
   }
-  instanced(box, steel, members);
+  const builtin = []; // the code-built mast; hidden once models/mast.glb has loaded
+  builtin.push(instanced(box, steel, members));
 
   // ladder on the front face, a bit proud of it
   const LZ = 0.12;
@@ -98,14 +102,14 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   for (let m = 1; m < YT; m++) ladder.push(beam([-LADm, m, LZ], [LADm, m, LZ], 0.09));
   // standoffs tying the ladder to the face every 4 m
   for (let m = 2; m < YT; m += 4) for (const sx of [-1, 1]) ladder.push(beam([sx * LADm, m, 0], [sx * LADm, m, LZ], 0.1));
-  instanced(cyl, ladderMat, ladder.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5))));
+  builtin.push(instanced(cyl, ladderMat, ladder.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5)))));
 
   // aviation lights every 50 m on all four legs
   const lampOn = new THREE.Color(0xff3a30), lampOff = new THREE.Color(0x3a0808);
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x400808, emissive: lampOn, emissiveIntensity: 2, fog: false });
   const lamps = [];
   for (let m = 50; m <= TOP; m += 50) for (const [lx, lz] of legs) lamps.push(new THREE.Matrix4().compose(new THREE.Vector3(lx, m + OFF, lz + (lz === 0 ? 0.25 : -0.25)), new THREE.Quaternion(), new THREE.Vector3(0.22, 0.22, 0.22)));
-  instanced(ball, lampMat, lamps);
+  builtin.push(instanced(ball, lampMat, lamps));
 
   // guy wires out to the sides
   const wirePts = [];
@@ -115,7 +119,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
 
   // the top: platform with railing, antenna and beacon
   const platMat = new THREE.MeshStandardMaterial({ color: 0x8a8292, metalness: 0.25, roughness: 0.6, fog: false });
-  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); scene.add(plat);
+  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); scene.add(plat); builtin.push(plat);
   const rail = [];
   const px = HWm + 1.1, pz0 = ZC - DZ / 2 - 1.1, pz1 = ZC + DZ / 2 + 1.1;
   for (let t = -px; t <= px + 0.01; t += 0.66) { rail.push(beam([t, YT, pz1], [t, YT + 1, pz1], 0.07)); rail.push(beam([t, YT, pz0], [t, YT + 1, pz0], 0.07)); }
@@ -124,8 +128,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   for (const sx of [-1, 1]) rail.push(beam([sx * px, YT + 1, pz0], [sx * px, YT + 1, pz1], 0.08));
   rail.push(beam([0, YT, ZC], [0, YT + 8.4, ZC], 0.3));
   for (let k = 0; k < 4; k++) { const yy = YT + 1.8 + k * 1.55, hw = 0.9 - k * 0.13; rail.push(beam([-hw, yy, ZC], [hw, yy, ZC], 0.09), beam([0, yy, ZC - hw], [0, yy, ZC + hw], 0.09)); }
-  instanced(box, platMat, rail);
-  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); scene.add(beacon);
+  builtin.push(instanced(box, platMat, rail));
+  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); scene.add(beacon); builtin.push(beacon);
 
   // ---------- ground ----------
   const sandTex = canvasTex(256, 256, (g, w, h) => {
@@ -140,7 +144,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   groundMat.depthWrite = false; ground.renderOrder = -1;
   const concrete = new THREE.MeshStandardMaterial({ color: 0x8d8a92, roughness: 0.9 });
   const foot = legs.map(([lx, lz]) => new THREE.Matrix4().compose(new THREE.Vector3(lx, 0.25, lz), new THREE.Quaternion(), new THREE.Vector3(1.5, 0.5, 1.5)));
-  instanced(box, concrete, foot);
+  builtin.push(instanced(box, concrete, foot));
   // fence around the compound
   const fence = [], FX = 14, FZ0 = ZC - 12, FZ1 = ZC + 12;
   // (no fence on the near side: it would stand between the camera and the climber)
@@ -156,7 +160,24 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const wall = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0xa09aa6, roughness: 0.8 })); wall.scale.set(3, 1.8, 2.4); wall.position.y = 0.9;
   const roof = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x5c5860, roughness: 0.7 })); roof.scale.set(3.4, 0.2, 2.8); roof.position.y = 1.9;
   const door = new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: 0x2a2830 })); door.scale.set(0.7, 1.3, 0.05); door.position.set(0.5, 0.65, 1.22);
+  // the red-and-white mast modelled in Blender (models/mast.blend), same size and place as the
+  // code-built one above. If it can't load (old cache, offline first run) the code-built mast stays.
+  loadGLB(THREE, new URL('../models/mast.glb', import.meta.url)).then((model) => {
+    const m = model.userData.materials;
+    for (const mat of Object.values(m)) mat.fog = false; // like the code-built mast: never fades into the haze
+    model.traverse((o) => { if (o.isMesh && o.material === m.Mast_Lamp) o.material = lampMat; }); // keep the blinking
+    scene.add(model);
+    for (const o of builtin) o.visible = false;
+  }).catch((err) => console.warn('mast.glb not loaded, using the built-in mast:', err));
+
   hut.add(wall, roof, door); hut.position.set(9, 0, ZC - 3); scene.add(hut);
+
+  // the sandy ground modelled in Blender (models/ground.glb): dunes, drifts against the footings,
+  // tyre tracks, rocks and scrub. It replaces the flat disc above; if it can't load, the disc stays.
+  loadGLB(THREE, new URL('../models/ground.glb', import.meta.url)).then((model) => {
+    scene.add(model);
+    ground.visible = false;
+  }).catch((err) => console.warn('ground.glb not loaded, using the flat ground:', err));
 
   // ---------- holds ----------
   const tapeTex = canvasTex(64, 32, (g, w, h) => {
@@ -232,14 +253,147 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const geoOf = { cyl, ball, dome, box };
   function take(kind, color) {
     const p = pools[kind];
-    if (used[kind] >= p.length) { const m = new THREE.Mesh(geoOf[kind], matFor(color)); scene.add(m); p.push(m); }
+    if (used[kind] >= p.length) { const m = new THREE.Mesh(geoOf[kind], matFor(color)); m.layers.set(1); scene.add(m); p.push(m); }
     const m = p[used[kind]++];
     m.material = matFor(color); m.visible = true; m.rotation.set(0, 0, 0);
     return m;
   }
+  // the modelled climber (models/climber.glb): an MPFB human (MakeHuman, CC0) with a game-engine skeleton,
+  // built at human scale and facing +z. Each frame the bones are placed from the joints the 2D code records
+  // (see pose3d in render.js): the torso rigidly from hips to neck, then fixed-length arms and legs reach the
+  // hands and feet with a two-bone solver; every other bone (fingers, collarbones, toes) follows its parent.
+  // Until it loads, or if it can't, the stick figure below is used.
+  let hero = null;
+  const TORSO = ['Root', 'pelvis', 'spine_01', 'spine_02', 'spine_03', 'neck_01'];
+  const PALM = { l: [-0.7719, -0.5287, -0.353], r: [0.7719, -0.5287, -0.353] }; // palm normals in the rest pose
+  loadGLB(THREE, new URL('../models/climber.glb', import.meta.url)).then((model) => {
+    let skel = null;
+    model.traverse((o) => {
+      o.layers.set(1);
+      if (o.isSkinnedMesh) { o.frustumCulled = false; skel = o.skeleton; }
+    });
+    if (!skel) throw new Error('climber.glb has no skin');
+    const B = {}, rest = {}, restInv = {}, head = {};
+    skel.bones.forEach((bn, i) => {
+      bn.matrixAutoUpdate = false; bn.matrixWorldAutoUpdate = false;
+      B[bn.name] = bn;
+      rest[bn.name] = skel.boneInverses[i].clone().invert();      // bone's world matrix in the bind pose
+      restInv[bn.name] = skel.boneInverses[i];
+      head[bn.name] = new THREE.Vector3().setFromMatrixPosition(rest[bn.name]);
+    });
+    // parents before children, so followers can copy their parent's new matrix
+    const depth = (bn) => (bn.parent && B[bn.parent.name] ? 1 + depth(bn.parent) : 0);
+    const order = skel.bones.slice().sort((x, y) => depth(x) - depth(y)).map((bn) => bn.name);
+    const S = (78 / RUNG) / head.neck_01.distanceTo(head.pelvis);   // scale so the torso matches the 2D one
+    const len = (a, b) => head[a].distanceTo(head[b]) * S;
+    hero = { model, B, rest, restInv, head, S, order,
+      arm: { U: len('upperarm_l', 'lowerarm_l'), F: len('lowerarm_l', 'hand_l') },
+      leg: { U: len('thigh_l', 'calf_l'), F: len('calf_l', 'foot_l') },
+      palm: { l: new THREE.Vector3(...PALM.l), r: new THREE.Vector3(...PALM.r) } };
+    model.visible = false;
+    scene.add(model);
+  }).catch((err) => { hero = null; console.warn('climber.glb not loaded, using the stick figure:', err); });
+
+  const bx = new THREE.Vector3(), bz = new THREE.Vector3(), b0 = new THREE.Matrix4(), b1 = new THREE.Matrix4();
+  const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  function basis(m, dir, back) {    // columns: side, dir, back (back kept as close to the hint as possible)
+    const y = dir.clone().normalize();
+    bx.crossVectors(y, back); if (bx.lengthSq() < 1e-6) bx.set(1, 0, 0); bx.normalize();
+    bz.crossVectors(bx, y);
+    return m.makeBasis(bx, y, bz);
+  }
+  /** rotation taking rest direction d0 (with the body's back along back0) to d1 (back along back1) */
+  function turn(d0, d1, back0, back1) { basis(b0, d0, back0); basis(b1, d1, back1); return new THREE.Matrix4().multiplyMatrices(b1, b0.transpose()); }
+  /** world matrix of a bone moved so its rest point p0 lands on p1, rotated by q and scaled by S */
+  function boneAt(name, p0, p1, q) {
+    const { S, rest, B } = hero;
+    if (!B[name]) return;
+    B[name].matrixWorld.copy(new THREE.Matrix4().makeTranslation(p1.x, p1.y, p1.z).multiply(new THREE.Matrix4().makeScale(S, S, S)).multiply(q)
+      .multiply(new THREE.Matrix4().makeTranslation(-p0.x, -p0.y, -p0.z)).multiply(rest[name]));
+    B[name].userData.set = true;
+  }
+  /** two-bone reach from root R towards target T with lengths U, F; hint says which way the joint bends */
+  function reach(Rp, T, U, F, hint) {
+    const n = T.clone().sub(Rp); let d = n.length(); n.normalize();
+    d = Math.min(Math.max(d, Math.abs(U - F) + 1e-3), (U + F) * 0.999);
+    const a = (U * U - F * F + d * d) / (2 * d), h = Math.sqrt(Math.max(0, U * U - a * a));
+    const m = hint.clone().sub(Rp); m.addScaledVector(n, -m.dot(n));
+    if (m.lengthSq() < 1e-6) m.set(0, 0, 1).addScaledVector(n, -n.z);
+    m.normalize();
+    return { J: Rp.clone().addScaledVector(n, a).addScaledVector(m, h), E: Rp.clone().addScaledVector(n, d) };
+  }
+  const REST_BACK = new THREE.Vector3(0, 0, -1);   // the model faces +z
+  const tilt = new THREE.Matrix4().makeRotationX(-0.3); // head looks up towards the next hold
+  function setHero(ps) {
+    hero.model.visible = !!ps;
+    if (!ps) return;
+    const { head: h, S, arm, leg, B } = hero;
+    for (const n in B) B[n].userData.set = false;
+    // on the ladder (and falling) we see his back; at the top he turns round and we see his face
+    const face = !!ps.face, BACK = new THREE.Vector3(0, 0, face ? -1 : 1);
+    const P1 = V(ps.pelvis), N1 = V(ps.neck);
+    const Qt = turn(h.neck_01.clone().sub(h.pelvis), N1.clone().sub(P1), REST_BACK, BACK);
+    const Mt = new THREE.Matrix4().makeTranslation(P1.x, P1.y, P1.z).multiply(new THREE.Matrix4().makeScale(S, S, S)).multiply(Qt)
+      .multiply(new THREE.Matrix4().makeTranslation(-h.pelvis.x, -h.pelvis.y, -h.pelvis.z));
+    const W = (p) => p.clone().applyMatrix4(Mt);
+    for (const n of TORSO) boneAt(n, h.pelvis, P1, Qt);
+    boneAt('head', h.head, W(h.head), face ? Qt : Qt.clone().multiply(tilt));
+    // the 2D pose's L is screen-left: his left side when we see his back, his right side when he faces us
+    const side = face ? { L: 'r', R: 'l' } : { L: 'l', R: 'r' };
+    const legL = ps.hipA[0] < ps.hipB[0] ? 'A' : 'B', legs = { L: legL, R: legL === 'A' ? 'B' : 'A' };
+    const drop = ps.ladder ? 1.0 : 0;   // the 2D legs are short: reach the rungs further down
+    const tower = new THREE.Vector3(0, 0, -1);
+    for (const scr of ['L', 'R']) {
+      const s = side[scr];
+      // arm: lift the shoulder (collarbone) when the hold is a stretch
+      const C0 = h['clavicle_' + s], Ua = h['upperarm_' + s], Cw = W(C0);
+      let Sw = W(Ua);
+      const H = V(ps['h' + scr]);
+      const wristT = H.clone().addScaledVector(H.clone().sub(Sw).normalize(), -0.07 * S);
+      const over = Sw.distanceTo(wristT) - (arm.U + arm.F) * 0.98;
+      if (over > 0) {
+        const cl = C0.distanceTo(Ua) * S;
+        const tip = Sw.clone().addScaledVector(wristT.clone().sub(Sw).normalize(), Math.min(over, 0.12 * S));
+        Sw = Cw.clone().addScaledVector(tip.sub(Cw).normalize(), cl);
+        boneAt('clavicle_' + s, C0, Cw, turn(Ua.clone().sub(C0), Sw.clone().sub(Cw), REST_BACK, BACK));
+      }
+      const a = reach(Sw, wristT, arm.U, arm.F, V(ps['el' + scr]));
+      const Qu = turn(h['lowerarm_' + s].clone().sub(Ua), a.J.clone().sub(Sw), REST_BACK, BACK);
+      let Qf = turn(h['hand_' + s].clone().sub(h['lowerarm_' + s]), a.E.clone().sub(a.J), REST_BACK, BACK);
+      if (ps.ladder) {   // twist the forearm so the palm faces the ladder
+        const f = a.E.clone().sub(a.J).normalize();
+        const pnow = hero.palm[s].clone().transformDirection(Qf); pnow.addScaledVector(f, -pnow.dot(f));
+        const want = tower.clone().addScaledVector(f, -tower.dot(f));
+        if (pnow.lengthSq() > 1e-6 && want.lengthSq() > 1e-6) {
+          const ang = Math.atan2(f.dot(pnow.clone().cross(want)), pnow.dot(want));
+          Qf = new THREE.Matrix4().makeRotationAxis(f, ang).multiply(Qf);
+        }
+      }
+      boneAt('upperarm_' + s, Ua, Sw, Qu);
+      boneAt('lowerarm_' + s, h['lowerarm_' + s], a.J, Qf);
+      boneAt('hand_' + s, h['hand_' + s], a.E, Qf);
+      // leg
+      const k = legs[scr], Hw = W(h['thigh_' + s]);
+      const F = V(ps['foot' + k]); F.y -= drop;
+      const l = reach(Hw, F, leg.U, leg.F, V(ps['knee' + k]));
+      boneAt('thigh_' + s, h['thigh_' + s], Hw, turn(h['calf_' + s].clone().sub(h['thigh_' + s]), l.J.clone().sub(Hw), REST_BACK, BACK));
+      boneAt('calf_' + s, h['calf_' + s], l.J, turn(h['foot_' + s].clone().sub(h['calf_' + s]), l.E.clone().sub(l.J), REST_BACK, BACK));
+      boneAt('foot_' + s, h['foot_' + s], l.E, Qt);   // boots stay level with the body
+    }
+    // everything else (fingers, toes, untouched collarbones) keeps its rest offset from its parent
+    for (const n of hero.order) {
+      const bn = B[n];
+      if (bn.userData.set || !bn.parent || !B[bn.parent.name]) continue;
+      const pn = bn.parent.name;
+      bn.matrixWorld.multiplyMatrices(B[pn].matrixWorld, hero.restInv[pn]).multiply(hero.rest[n]);
+    }
+  }
+
   function setRig(shapes) {
     for (const k in used) used[k] = 0;
-    for (const s of shapes) {
+    const pose = hero && shapes.find((s) => s.t === 'pose');
+    if (hero) setHero(pose);
+    for (const s of pose ? [] : shapes) {
       if (s.t === 'seg') {
         const m = take('cyl', s.color);
         tmpD.set(s.b[0] - s.a[0], s.b[1] - s.a[1], s.b[2] - s.a[2]);
@@ -291,7 +445,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     hemi.intensity = 2.4 - night * 0.9 + flash * 4;
     sun.color.copy(mixC(0xffb070, 0x9fb0ff, night));
     sun.intensity = 3.2 - night * 2.2;
-    rim.color.copy(sun.color); rim.intensity = 1.4 - night * 0.6;
+    const sunUp = Math.max(0, 1 - f / 0.6); // same timing as the sun in the sky (render.js)
+    rim.color.copy(mixC(0xffa060, sun.color.getHex(), 1 - sunUp)); rim.intensity = 1.2 - night * 0.4 + sunUp * 1.6;
     scene.fog.color.copy(mixC(0xc08860, 0x2a1c26, Math.min(1, f * 1.6)));
 
     const blink = (now % 1500) < 900;
@@ -299,7 +454,10 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
 
     setHolds(holds, now);
     setRig(shapes);
-    renderer.render(scene, camera);
+    camera.layers.set(0); renderer.render(scene, camera);
+    renderer.autoClear = false; renderer.clearDepth();
+    camera.layers.set(1); renderer.render(scene, camera);
+    renderer.autoClear = true; camera.layers.set(0);
   }
 
   const pv = new THREE.Vector3();

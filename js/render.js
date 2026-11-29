@@ -112,12 +112,39 @@ export function createRenderer(canvas, hooks = {}) {
       }
     }
     // sun sets as you climb (the higher you are, the further you see it sink)
-    if (f < 0.6) {
-      const sunY = LH * 0.8 + f * LH * 0.6;
-      x.save(); x.globalAlpha = 1 - f / 0.6;
-      x.shadowColor = '#ffd28a'; x.shadowBlur = 80; x.fillStyle = '#ffe2a6';
-      x.beginPath(); x.arc(LW * 0.78, sunY, 70, 0, 7); x.fill(); x.restore();
+    if (f < 0.6) drawSun(LW * 0.78, LH * (0.5 + f * 0.95), 70, 1 - f / 0.6, f / 0.6, now);
+  }
+
+  // A low desert sun: wide warm haze, slowly turning rays, a bright core, and a disc that gets
+  // redder and squashed by the haze as it sinks (low: 0 = high, 1 = on the horizon).
+  function drawSun(sx, sy, r, alpha, low, now) {
+    if (alpha <= 0) return;
+    x.save();
+    x.globalCompositeOperation = 'lighter';
+    const haze = x.createRadialGradient(sx, sy, r * 0.5, sx, sy, r * 7);
+    haze.addColorStop(0, `rgba(255,170,90,${0.42 * alpha})`); haze.addColorStop(0.35, `rgba(255,120,60,${0.16 * alpha})`); haze.addColorStop(1, 'rgba(255,90,40,0)');
+    x.fillStyle = haze; x.fillRect(sx - r * 7, sy - r * 7, r * 14, r * 14);
+    x.translate(sx, sy);
+    x.save();
+    x.rotate(now / 40000);
+    for (let i = 0; i < 14; i++) {   // rays, uneven lengths
+      const a = i / 14 * Math.PI * 2, len = r * (3.2 + 1.6 * Math.sin(i * 2.7)), w = 0.06 + 0.03 * Math.sin(i * 1.3);
+      const g = x.createLinearGradient(0, 0, Math.cos(a) * len, Math.sin(a) * len);
+      g.addColorStop(0, `rgba(255,214,150,${0.16 * alpha})`); g.addColorStop(1, 'rgba(255,180,110,0)');
+      x.fillStyle = g; x.beginPath(); x.moveTo(0, 0);
+      x.arc(0, 0, len, a - w, a + w); x.closePath(); x.fill();
     }
+    x.restore();
+    const glow = x.createRadialGradient(0, 0, r * 0.8, 0, 0, r * 2.2);
+    glow.addColorStop(0, `rgba(255,228,170,${0.55 * alpha})`); glow.addColorStop(1, 'rgba(255,170,90,0)');
+    x.fillStyle = glow; x.beginPath(); x.arc(0, 0, r * 2.2, 0, 7); x.fill();
+    x.globalCompositeOperation = 'source-over';
+    x.globalAlpha = alpha;
+    x.scale(1, 1 - 0.12 * low);
+    const disc = x.createRadialGradient(-r * 0.15, -r * 0.2, r * 0.1, 0, 0, r);
+    disc.addColorStop(0, '#fffbe8'); disc.addColorStop(0.55, mix('#ffe7a8', '#ffc078', low)); disc.addColorStop(1, mix('#ffc070', '#ff8a4a', low));
+    x.fillStyle = disc; x.beginPath(); x.arc(0, 0, r, 0, 7); x.fill();
+    x.restore();
   }
 
   function farGround(f) {
@@ -334,11 +361,30 @@ export function createRenderer(canvas, hooks = {}) {
   }
 
   // two straight segments with the joint pushed outward (knee / elbow)
-  function limb(ax, ay, bx, by, out, w) {
-    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+  function joint(ax, ay, bx, by, out) {
     const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
-    const jx = mx + (-dy / len) * out, jy = my + (dx / len) * out;
+    return [(ax + bx) / 2 + (-dy / len) * out, (ay + by) / 2 + (dx / len) * out];
+  }
+  function limb(ax, ay, bx, by, out, w) {
+    const [jx, jy] = joint(ax, ay, bx, by, out);
     x.lineWidth = w; x.beginPath(); x.moveTo(ax, ay); x.lineTo(jx, jy); x.lineTo(bx, by); x.stroke();
+  }
+  // The 3D view swaps the stick figure for the modelled climber (models/climber.glb) posed on these joints.
+  // Depths (m in front of the ladder): on the ladder the hands are on the holds, the feet on the rungs,
+  // and elbows and knees stick out towards the camera; anywhere else the body is upright and flat.
+  // (knees point at the ladder, elbows out and back, like a real climber)
+  const Z_LADDER = { neck: 0.75, pelvis: 0.8, shL: 0.75, shR: 0.75, elL: 0.9, elR: 0.9, hL: 0.4, hR: 0.4,
+    hipA: 0.8, hipB: 0.8, kneeA: 0.3, kneeB: 0.3, footA: 0.36, footB: 0.36 };
+  const Z_FREE = { neck: 0.5, pelvis: 0.5, shL: 0.5, shR: 0.5, elL: 0.6, elR: 0.6, hL: 0.55, hR: 0.55,
+    hipA: 0.5, hipB: 0.5, kneeA: 0.4, kneeB: 0.4, footA: 0.5, footB: 0.5 };
+  function pose3d(sh, hip, hl, hr, fA, fB, kA, kB, z, extra = {}) {
+    if (!x.pose) return;
+    const sL = [-22, sh + 6], sR = [22, sh + 6], pA = [fA[0] < fB[0] ? -10 : 10, hip], pB = [-pA[0], hip];
+    x.pose({ neck: [0, sh], pelvis: [0, hip],
+      shL: sL, elL: joint(sL[0], sL[1], hl[0], hl[1], 14), hL: hl,
+      shR: sR, elR: joint(sR[0], sR[1], hr[0], hr[1], -14), hR: hr,
+      hipA: pA, kneeA: joint(pA[0], pA[1], fA[0], fA[1], kA), footA: fA,
+      hipB: pB, kneeB: joint(pB[0], pB[1], fB[0], fB[1], kB), footB: fB }, z, { ladder: z === Z_LADDER, ...extra });
   }
 
   function climber(run, now) {
@@ -397,6 +443,7 @@ export function createRenderer(canvas, hooks = {}) {
     // head + helmet
     x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
     x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
+    pose3d(sh, hip, hl, hr, fA, fB, knee(fA), knee(fB), flail ? Z_FREE : Z_LADDER);
     x.restore();
     x = X0;
 
@@ -444,8 +491,9 @@ export function createRenderer(canvas, hooks = {}) {
     else if (pose === 'stand') { hl = [-34, sh + 70]; hr = [34, sh + 70]; }
     else { const w = Math.sin(now / 160) * 14; hl = [-64 - w, sh - 66 + w * 0.5]; hr = [64 + w, sh - 66 - w * 0.5]; }
     // legs
-    if (pose === 'pull') { limb(-6, hip, -40, hip + 90, 16, 12); limb(6, hip, 30, hip + 70, -16, 12); }
-    else { limb(-6, hip, -22, 0, (1 - up) * 50 + 4, 12); limb(6, hip, 22, 0, -(1 - up) * 50 - 4, 12); }
+    const legs = pose === 'pull' ? [[-40, hip + 90, 16], [30, hip + 70, -16]]
+      : [[-22, 0, (1 - up) * 50 + 4], [22, 0, -(1 - up) * 50 - 4]];
+    limb(-6, hip, legs[0][0], legs[0][1], legs[0][2], 12); limb(6, hip, legs[1][0], legs[1][1], legs[1][2], 12);
     x.lineWidth = 16; x.beginPath(); x.moveTo(0, sh); x.lineTo(0, hip); x.stroke();
     x.fillStyle = '#3d6b8a'; x.beginPath(); x.roundRect(-16, sh + 8, 32, 46, 6); x.fill();
     x.fillStyle = '#2c5068'; x.fillRect(-16, sh + 30, 32, 5);
@@ -455,6 +503,7 @@ export function createRenderer(canvas, hooks = {}) {
     for (const h of [hl, hr]) { x.beginPath(); x.arc(h[0], h[1], 7, 0, 7); x.fill(); }
     x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
     x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
+    pose3d(sh, hip, hl, hr, legs[0], legs[1], legs[0][2], legs[1][2], Z_FREE, { face: true }); // at the top he turns to us
     x.restore();
     x = X0;
   }
@@ -467,8 +516,7 @@ export function createRenderer(canvas, hooks = {}) {
     g.addColorStop(0, `rgba(40,60,130,${0.55 * k})`); g.addColorStop(0.6, `rgba(230,120,110,${0.55 * k})`); g.addColorStop(1, `rgba(255,190,120,${0.8 * k})`);
     x.fillStyle = g; x.fillRect(0, 0, LW, LH);
     const sunY = LH * (1.05 - 0.22 * k);
-    x.save(); x.shadowColor = '#ffd28a'; x.shadowBlur = 120; x.fillStyle = `rgba(255,226,166,${k})`;
-    x.beginPath(); x.arc(LW * 0.8, sunY, 90, 0, 7); x.fill(); x.restore();
+    drawSun(LW * 0.8, sunY, 90, k, 1 - k * 0.6, now);
   }
 
   function bird(run, now) {

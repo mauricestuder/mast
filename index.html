@@ -172,6 +172,17 @@
     .howto { text-align: left; line-height: 1.5; font-size: 15px; }
     .howto kbd { display: inline-block; min-width: 30px; padding: 2px 6px; border-radius: 6px; background: #fff; color: #111; font-weight: 900; text-align: center; font-family: inherit; }
     .howto li { margin: 6px 0; }
+    /* ---------- key rebinding ---------- */
+    .krow { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-weight: 700; letter-spacing: 1px; text-align: left; }
+    .krow span { flex: 1; }
+    .kslot { flex: 0 1 84px; min-width: 0; overflow: hidden; padding: 9px 4px; border-radius: 10px; background: #fff; color: #111; font: inherit; font-weight: 900; letter-spacing: 1px;
+      border: 0; box-shadow: 0 4px 0 #9aa3ad; cursor: pointer; }
+    .kslot.empty { background: rgba(255,255,255,.12); color: rgba(255,255,255,.55); box-shadow: none; border: 1px dashed rgba(255,255,255,.35); }
+    .kslot.listen { background: var(--green); color: #063; animation: kblink .7s infinite alternate; }
+    .kslot.moved { animation: kflash .6s; }
+    @keyframes kblink { to { background: #3fd884; } }
+    @keyframes kflash { from { background: var(--gold); } }
+    .keyNote { font-size: 12px; opacity: .65; letter-spacing: 1px; margin: 12px 0 4px; }
     .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 14px 0; font-weight: 700; letter-spacing: 1px; }
     .set select, .set input { font: inherit; }
     .set select { background: #222; color: #fff; border-radius: 8px; padding: 6px; border: 1px solid #555; }
@@ -251,7 +262,7 @@
         </li>
         <li><b>Every encounter shows up before you reach it:</b> blue dripping holds slip, brown holds break, wind swirls on the side mean a gust is coming from there, a bird sitting on the tower will fly at you from its side.</li>
         <li>The tower is the same every time. Learn it.</li>
-        <li>Keyboard: <kbd>A</kbd>/<kbd>D</kbd> work too, <kbd>W</kbd>/<kbd>Space</kbd> = ↑, <kbd>S</kbd> = ↓, <kbd>R</kbd> restart, <kbd>Esc</kbd> pause.</li>
+        <li id="howKeys">Keyboard: <kbd>A</kbd>/<kbd>D</kbd> work too, <kbd>W</kbd>/<kbd>Space</kbd> = ↑, <kbd>S</kbd> = ↓, <kbd>R</kbd> restart, <kbd>Esc</kbd> pause.</li>
         <li><b>Camera:</b> press <kbd>V</kbd> or tap 👁 to switch between side view and first person (your hands on the ladder, looking up).</li>
       </ul>
       <button class="btn main" data-go="menu">GOT IT</button>
@@ -274,9 +285,20 @@
       <label class="set">Screen shake <input id="sShake" type="checkbox"></label>
       <label class="set">Camera <select id="sView"><option value="side">Side view</option><option value="fp">First person</option></select></label>
       <label class="set">Touch buttons <select id="sTouch"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
-      <button class="btn" id="sLayout">EDIT BUTTON LAYOUT</button>
+      <button class="btn" id="sKeys">KEYBOARD CONTROLS</button>
+      <button class="btn" id="sLayout">EDIT TOUCH BUTTONS</button>
       <button class="btn" id="sReset">RESET PROGRESS</button>
       <button class="btn main" data-go="menu">DONE</button>
+    </div>
+  </section>
+
+  <section id="keys" class="screen hidden">
+    <div class="card">
+      <h2>KEYBOARD</h2>
+      <p class="sub">TAP A KEY BOX, THEN PRESS THE NEW KEY.<br>BACKSPACE CLEARS IT · ESC CANCELS</p>
+      <div id="keyList"></div>
+      <p class="keyNote">ESC always pauses and ENTER always starts, whatever you set.</p>
+      <div class="row"><button class="btn" id="kReset">DEFAULT</button><button class="btn main" id="kDone">DONE</button></div>
     </div>
   </section>
 
@@ -307,7 +329,7 @@
       <div id="dPct" style="font-size:12px;letter-spacing:2px;opacity:.75;margin-bottom:8px"></div>
       <div id="dRec" style="letter-spacing:2px;font-weight:700"></div>
       <div class="row" style="margin-top:14px"><button class="btn main" data-go="restart">CLIMB AGAIN</button><button class="btn" data-go="menu" style="flex:.5">MENU</button></div>
-      <div class="again">OR PRESS ← / →</div>
+      <div class="again" id="deadKeys">OR PRESS ← / →</div>
     </div>
   </section>
 

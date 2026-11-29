@@ -1,18 +1,57 @@
-// Keyboard + touch → 'L' | 'R' | 'U' | 'D' and a few commands.
-const KEYMAP = {
-  ArrowLeft: 'L', KeyA: 'L', ArrowRight: 'R', KeyD: 'R',
-  ArrowUp: 'U', KeyW: 'U', Space: 'U', ArrowDown: 'D', KeyS: 'D',
+// Keyboard + touch → 'L' | 'R' | 'U' | 'D' and a few commands. Keyboard keys can be rebound.
+export const DEFAULT_KEYS = {
+  L: ['ArrowLeft', 'KeyA'], R: ['ArrowRight', 'KeyD'], U: ['ArrowUp', 'KeyW', 'Space'], D: ['ArrowDown', 'KeyS'],
+  pause: ['KeyP'], restart: ['KeyR'], view: ['KeyV'],
 };
+export const ACTIONS = ['L', 'R', 'U', 'D', 'pause', 'restart', 'view'];
+const DIRS = new Set(['L', 'R', 'U', 'D']);
+
+let keymap = {};     // code -> action
+let capture = null;  // while rebinding: the next key goes here instead of the game
+
+/** keys: { action: [code, ...] } or null for the defaults */
+export function setBindings(keys) {
+  const k = keys || DEFAULT_KEYS;
+  keymap = {};
+  for (const a of ACTIONS) for (const c of k[a] || []) if (c) keymap[c] = a;
+}
+
+/** Hand the next key press to cb(code) instead of the game. */
+export function captureNext(cb) { capture = cb; }
+export function cancelCapture() { capture = null; }
+
+const NAMES = {
+  ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Space: 'SPACE', Escape: 'ESC', Enter: 'ENTER',
+  ShiftLeft: 'L-SHIFT', ShiftRight: 'R-SHIFT', ControlLeft: 'L-CTRL', ControlRight: 'R-CTRL', AltLeft: 'L-ALT', AltRight: 'R-ALT',
+  MetaLeft: 'L-CMD', MetaRight: 'R-CMD', Tab: 'TAB', CapsLock: 'CAPS', Comma: ',', Period: '.', Slash: '/', Semicolon: ';',
+  Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`', IntlBackslash: '<',
+};
+/** Short label for a KeyboardEvent.code, e.g. KeyA → A, ArrowLeft → ←. */
+export function keyLabel(code) {
+  if (!code) return '—';
+  if (NAMES[code]) return NAMES[code];
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^Numpad/.test(code)) return 'NUM ' + code.slice(6).toUpperCase();
+  return code.toUpperCase();
+}
 
 export function initInput(onKey, onCmd) {
   window.addEventListener('keydown', (e) => {
+    if (capture) {
+      e.preventDefault();
+      if (e.repeat) return;
+      const cb = capture; capture = null; cb(e.code);
+      return;
+    }
     if (e.repeat) return;
-    const k = KEYMAP[e.code];
-    if (k) { e.preventDefault(); onKey(k, performance.now()); return; }
-    if (e.code === 'Escape' || e.code === 'KeyP') onCmd('pause');
-    else if (e.code === 'KeyR') onCmd('restart');
+    if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) && !keymap[e.code]) return;
+    const a = keymap[e.code];
+    if (a && DIRS.has(a)) { e.preventDefault(); onKey(a, performance.now()); return; }
+    if (a) { e.preventDefault(); onCmd(a); return; }
+    // always on, so a bad rebind can never lock you out
+    if (e.code === 'Escape') onCmd('pause');
     else if (e.code === 'Enter') onCmd('enter');
-    else if (e.code === 'KeyV') onCmd('view');
   });
 
   // Touch: each on-screen pad is its own button so several fingers work at once.

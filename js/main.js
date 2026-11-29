@@ -1,7 +1,7 @@
 import { buildCourse, TOP, ZONES, zoneAt } from './course.js';
 import { newRun, press, update, speed } from './game.js';
 import { createRenderer } from './render.js';
-import { initInput } from './input.js';
+import { initInput, setBindings, captureNext, cancelCapture, keyLabel, DEFAULT_KEYS, ACTIONS } from './input.js';
 import * as sfx from './audio.js';
 import * as storage from './save.js';
 
@@ -9,6 +9,7 @@ const $ = (id) => document.getElementById(id);
 const course = buildCourse();
 const save = storage.load();
 sfx.setVolume(save.settings.volume);
+setBindings(save.settings.keys);
 
 let screen = 'menu';
 let run = newRun(course);
@@ -23,7 +24,7 @@ const clock = () => performance.now() - pausedTotal;
 const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder() });
 
 // ---------------------------------------------------------------- screens
-const SCREENS = ['menu', 'howto', 'practice', 'settings', 'layout', 'pause', 'dead', 'win'];
+const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win'];
 function show(name) {
   screen = name;
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== name);
@@ -33,6 +34,7 @@ function show(name) {
   if (name === 'menu') fillMenu();
   if (name === 'practice') fillPractice();
   if (name === 'settings') fillSettings();
+  if (name !== 'keys') cancelCapture();
 }
 
 function updatePads() {
@@ -93,6 +95,83 @@ for (const k of PADS) {
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
 }
+
+// ---------------------------------------------------------------- keyboard rebinding
+const KEY_NAMES = { L: 'Left hold', R: 'Right hold', U: 'Catch ↑', D: 'Grab below ↓', pause: 'Pause', restart: 'Restart', view: 'Camera' };
+const SLOTS = 2;
+let editKeys = null;
+const keysNow = () => save.settings.keys || DEFAULT_KEYS;
+/** label of the first key bound to an action, for hints */
+const keyFor = (a) => keyLabel((keysNow()[a] || []).find(Boolean));
+const coarse = () => matchMedia('(pointer: coarse)').matches;
+
+function renderKeys(listen = null, moved = null) {
+  const list = $('keyList');
+  list.innerHTML = '';
+  for (const a of ACTIONS) {
+    const row = document.createElement('div');
+    row.className = 'krow';
+    row.innerHTML = `<span>${KEY_NAMES[a]}</span>`;
+    const codes = editKeys[a];
+    // Space is a third default for Catch: show every bound key, plus one empty box when there is room
+    const n = Math.max(SLOTS, codes.filter(Boolean).length);
+    for (let i = 0; i < n; i++) {
+      const b = document.createElement('button');
+      const code = codes[i];
+      const isListen = listen && listen[0] === a && listen[1] === i;
+      b.className = 'kslot' + (code ? '' : ' empty') + (isListen ? ' listen' : '') + (moved === a ? ' moved' : '');
+      b.textContent = isListen ? 'PRESS…' : code ? keyLabel(code) : '+';
+      b.onclick = () => listenSlot(a, i);
+      row.appendChild(b);
+    }
+    list.appendChild(row);
+  }
+}
+function listenSlot(a, i) {
+  renderKeys([a, i]);
+  captureNext((code) => {
+    let moved = null;
+    if (code === 'Escape') { renderKeys(); return; }
+    if (code === 'Backspace' || code === 'Delete') editKeys[a][i] = null;
+    else if (code !== 'Enter') {
+      // one key, one job: take it off whatever had it
+      for (const b of ACTIONS) {
+        const j = editKeys[b].indexOf(code);
+        if (j >= 0 && !(b === a && j === i)) { editKeys[b][j] = null; if (b !== a) moved = b; }
+      }
+      editKeys[a][i] = code;
+    }
+    editKeys[a] = tidy(editKeys[a]);
+    renderKeys(null, moved);
+  });
+}
+// keep the first slot filled when possible, and the list no longer than it needs to be
+const tidy = (codes) => { const k = codes.filter(Boolean); while (k.length < SLOTS) k.push(null); return k; };
+function openKeys() {
+  editKeys = {};
+  for (const a of ACTIONS) editKeys[a] = tidy([...(keysNow()[a] || [])]);
+  show('keys');
+  renderKeys();
+}
+$('sKeys').onclick = openKeys;
+$('kReset').onclick = () => { cancelCapture(); editKeys = {}; for (const a of ACTIONS) editKeys[a] = tidy([...DEFAULT_KEYS[a]]); renderKeys(); };
+$('kDone').onclick = () => {
+  cancelCapture();
+  const k = {};
+  for (const a of ACTIONS) k[a] = editKeys[a].filter(Boolean);
+  const same = ACTIONS.every((a) => k[a].join() === DEFAULT_KEYS[a].join());
+  save.settings.keys = same ? null : k;
+  storage.store(save);
+  setBindings(save.settings.keys);
+  fillKeyHints();
+  show('settings');
+};
+const kbd = (a) => (keysNow()[a] || []).filter(Boolean).map((c) => `<kbd>${keyLabel(c)}</kbd>`).join('/') || '<kbd>—</kbd>';
+function fillKeyHints() {
+  $('howKeys').innerHTML = `Keyboard: ${kbd('L')} left, ${kbd('R')} right, ${kbd('U')} = ↑, ${kbd('D')} = ↓, ${kbd('restart')} restart, ${kbd('pause')}/<kbd>ESC</kbd> pause. Change them in Settings → Keyboard controls.`;
+  $('deadKeys').textContent = `OR PRESS ${keyFor('L')} / ${keyFor('R')}`;
+}
+fillKeyHints();
 
 const fmtTime = (ms) => (ms / 1000).toFixed(1) + ' s';
 
@@ -177,7 +256,7 @@ function start(from, kind) {
   $('recV').textContent = practice ? 'PRACTICE'
     : safe ? 'SAFE MODE' + (save.safeBest ? ' · ▲ ' + save.safeBest + ' m' : '')
     : (save.best ? '▲ RECORD ' + save.best + ' m' : '');
-  hint(from === 0 && save.attempts <= 3 && kind === 'climb' ? 'PRESS ← / → FOR THE GREEN HOLD' : '');
+  hint(from === 0 && save.attempts <= 3 && kind === 'climb' ? (coarse() ? 'TAP ← / → FOR THE GREEN HOLD' : `PRESS ${keyFor('L')} / ${keyFor('R')} FOR THE GREEN HOLD`) : '');
   show('play');
   banner('zoneBanner', 1600, ZONES[lastZone], lastZone);
 }
@@ -246,7 +325,7 @@ function handle(r, now) {
   if (r === 'event') {
     const ev = run.ev, [t, s] = EV_TEXT[ev.type];
     sfx.alarm(ev.type);
-    $('pT').textContent = t; $('pS').textContent = s; $('pK').textContent = ARROW[ev.need];
+    $('pT').textContent = t; $('pS').textContent = s; $('pK').textContent = coarse() ? ARROW[ev.need] : keyFor(ev.need);
     $('pN').textContent = ev.count > 1 ? '×' + ev.count : '';
     $('pN').classList.toggle('hidden', ev.count <= 1);
     const p = $('prompt'); p.classList.remove('hidden', 'pop'); void p.offsetWidth; p.classList.add('pop');

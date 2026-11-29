@@ -18,8 +18,9 @@ installed as an app (Share → Add to Home Screen on iPhone). It works offline o
 ## Views and controls
 
 - **3D side view** or **first person** — switch with **V** or the 👁 button.
-- Keyboard: ← → (or A D) climb, ↑ / Space catch, ↓ grab, P pause, R restart.
-- Touch buttons show up on phones. **Settings → Edit button layout** lets you drag and resize them.
+- Keyboard: ← → (or A D) climb, ↑ / W / Space catch, ↓ / S grab, P or Esc pause, R restart, V camera.
+- **Settings → Keyboard controls** lets you rebind every key (two keys per action). Esc and Enter always work.
+- Touch buttons show up on phones. **Settings → Edit touch buttons** lets you drag and resize them.
 
 ## Development
 

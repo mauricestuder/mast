@@ -3,7 +3,7 @@
 // kind: 'steel' | 'rust' | 'ice'. next = the hold you must grab now.
 
 const PAL = {
-  steel: ['#f4f7fa', '#b9c3cc', '#6f7a85', '#3c444d'],
+  steel: ['#8c96a0', '#56606b', '#353c45', '#1c2026'], // dark gunmetal: the broken stumps are the bright ones
   rust: ['#d98a4c', '#a0532a', '#6b3016', '#3a1a0b'],
   ice: ['#f2fdff', '#9ee3ff', '#4aa8dc', '#245f86'],
 };
@@ -148,13 +148,13 @@ export function grip(x, { cx, cy, w, h, side, arm = 0, kind = 'steel', next = fa
  */
 export function stubLook(i) {
   const v = Math.floor(rnd(i, 42) * 3);
-  if (v === 0) return { len: 0.7 + rnd(i, 40) * 0.15, bend: 0.7 + rnd(i, 41) * 0.3 };   // bent down
-  if (v === 1) return { len: 0.5 + rnd(i, 40) * 0.12, bend: 0.15 + rnd(i, 41) * 0.12 };  // snapped at a slant
-  return { len: 0.32 + rnd(i, 40) * 0.06, bend: 0.06 };                                    // short stump
+  if (v === 0) return { len: 0.38 + rnd(i, 40) * 0.08, bend: 0.55 + rnd(i, 41) * 0.25 }; // bent down
+  if (v === 1) return { len: 0.3 + rnd(i, 40) * 0.06, bend: 0.12 + rnd(i, 41) * 0.1 };   // snapped at a slant
+  return { len: 0.2 + rnd(i, 40) * 0.04, bend: 0.05 };                                    // short stump
 }
 
 export function stub(x, { cx, cy, w, h, side, i = 0, now = 0 }) {
-  const outer = cx + side * w / 2, r = h * 0.6, { len: lf, bend } = stubLook(i), len = w * lf;
+  const outer = cx + side * w / 2, r = h * 0.45, { len: lf, bend } = stubLook(i), len = w * lf;
   x.save();
   x.globalAlpha = Math.min(1, x.globalAlpha * 1.35); // broken bars stay easy to see further up
   x.translate(outer, cy);
@@ -172,9 +172,9 @@ export function stub(x, { cx, cy, w, h, side, i = 0, now = 0 }) {
     x.lineTo(0, r);
     x.closePath();
   };
-  // scorched dark metal (not silver like a good bar, not brown like rust), glowing hot where it tore
+  // bright bare metal (the good bars are dark, rust is brown), glowing hot where it tore
   const g = x.createLinearGradient(0, -r, 0, r);
-  g.addColorStop(0, '#6c7078'); g.addColorStop(0.45, '#2e3136'); g.addColorStop(1, '#0e0f12');
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, '#dfe4ea'); g.addColorStop(1, '#9aa2ac');
   x.save(); x.shadowColor = 'rgba(255,120,20,.85)'; x.shadowBlur = h * 1.1;
   shape(); x.fillStyle = g; x.fill(); x.restore();
   x.save(); shape(); x.clip();

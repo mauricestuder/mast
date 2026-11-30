@@ -1,5 +1,5 @@
 // All sound is synthesized: no audio files.
-let ctx = null, master = null, windGain = null, windFilter = null, noiseBuf = null;
+let ctx = null, master = null, windGain = null, windFilter = null, noiseBuf = null, stormGain = null;
 let volume = 0.8;
 
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
@@ -19,6 +19,17 @@ export function unlock() {
   windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 400; windFilter.Q.value = 0.7;
   windGain = ctx.createGain(); windGain.gain.value = 0;
   src.connect(windFilter).connect(windGain).connect(master); src.start();
+  // the sandstorm's roar
+  const s2 = ctx.createBufferSource(); s2.buffer = noiseBuf; s2.loop = true; s2.playbackRate.value = 0.6;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
+  stormGain = ctx.createGain(); stormGain.gain.value = 0;
+  s2.connect(lp).connect(stormGain).connect(master); s2.start();
+}
+
+/** 0..1: how close the sandstorm is. */
+export function storm(k) {
+  if (!ctx) return;
+  stormGain.gain.setTargetAtTime(k * k * 0.55, ctx.currentTime, 0.2);
 }
 
 /** 0..1 height, gust boosts it. */

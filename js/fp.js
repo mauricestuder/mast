@@ -572,6 +572,35 @@ export function createFirstPerson(front, dims) {
     x.restore();
   }
 
+  // the sandstorm below you: haze filling the screen from the bottom, sand whipping up past you
+  function sandstorm(run, now, sy0) {
+    if (run.mode === 'won') return;
+    const gap = run.h - sy0;
+    const k = run.mode === 'down' ? (run.cause === 'storm' ? 1 : 0) : clamp(1 - (gap - 1) / 22);
+    if (k <= 0) return;
+    const hgt = LH * (0.18 + 0.75 * k * k);
+    const g = x.createLinearGradient(0, LH - hgt, 0, LH);
+    g.addColorStop(0, 'rgba(214,160,96,0)'); g.addColorStop(0.45, `rgba(200,140,80,${0.45 * k + 0.1})`); g.addColorStop(1, `rgba(140,88,46,${0.55 + 0.4 * k})`);
+    x.fillStyle = g; x.fillRect(0, LH - hgt, LW, hgt);
+    // billows at the edge
+    for (let i = 0; i < 14; i++) {
+      const px = ((i * 151.3 + now * 0.04 * ((i % 3) + 1)) % (LW + 200)) - 100, r = (40 + (i * 29) % 50) * (0.6 + k);
+      const py = LH - hgt * (0.55 + 0.15 * Math.sin(now / 300 + i));
+      const pg = x.createRadialGradient(px, py, 0, px, py, r * 1.6);
+      pg.addColorStop(0, `rgba(222,170,110,${0.3 + 0.25 * k})`); pg.addColorStop(1, 'rgba(222,170,110,0)');
+      x.fillStyle = pg; x.fillRect(px - r * 1.6, py - r * 1.6, r * 3.2, r * 3.2);
+    }
+    x.save(); x.strokeStyle = `rgba(245,210,150,${0.25 + 0.45 * k})`; x.lineCap = 'round';
+    for (let i = 0; i < 20 + 50 * k; i++) {
+      const px = (i * 83.3) % LW, life = (now / (500 - 200 * k) + i * 0.41) % 1;
+      const py = LH - life * hgt * 1.3;
+      x.globalAlpha = 1 - life; x.lineWidth = 1.5 + (i % 3);
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + 10 + (i % 5) * 4, py - 18 - 30 * k); x.stroke();
+    }
+    x.restore();
+    if (run.mode === 'down') { x.fillStyle = 'rgba(150,96,52,.85)'; x.fillRect(0, 0, LW, LH); }
+  }
+
   /** a.gl: draw the mast in 3D (the side view's model); a.back is then the 2D layer behind it */
   function draw(run, now, st, a) {
     setup(run, now, a, st);
@@ -591,6 +620,7 @@ export function createFirstPerson(front, dims) {
     birds(run, now, a.flyby);
     particles(a.parts, a.cxSide, a.rung);
     x.restore();
+    sandstorm(run, now, a.storm);
     hands(run, now, a.grabT);
     fog(a.dh);
   }

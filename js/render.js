@@ -558,6 +558,51 @@ export function createRenderer(canvas, hooks = {}) {
     drawSun(LW * 0.8, sunY, 90, k, 1 - k * 0.6, now);
   }
 
+  // the sandstorm rising up the mast behind you: a billowing wall of sand that swallows the bars
+  function sandstorm(run, now) {
+    if (!run.storm || wonAt !== null) return;
+    const top = sy(run.storm.y + OFF - 1.2);
+    if (top > LH * 2.5) return;
+    const L = -LW, R = 2 * LW, bottom = Math.max(top, LH) + LH * 3;
+    const wave = (px) => Math.sin(px / 90 + now / 400) * 14 + Math.sin(px / 37 - now / 230) * 8 + Math.sin(px / 170 + now / 900) * 22;
+    x.save();
+    // dust haze running ahead of the front
+    const hz = x.createLinearGradient(0, top - 320, 0, top);
+    hz.addColorStop(0, 'rgba(214,160,96,0)'); hz.addColorStop(1, 'rgba(214,160,96,.55)');
+    x.fillStyle = hz; x.fillRect(L, top - 320, R - L, 322);
+    const g = x.createLinearGradient(0, top - 40, 0, top + 260);
+    g.addColorStop(0, 'rgba(214,160,96,.55)'); g.addColorStop(0.25, 'rgba(198,138,78,.9)'); g.addColorStop(1, 'rgba(120,74,40,.99)');
+    x.fillStyle = g;
+    x.beginPath(); x.moveTo(L, bottom);
+    for (let px = L; px <= R; px += 20) x.lineTo(px, top + wave(px));
+    x.lineTo(R, bottom); x.closePath(); x.fill();
+    // billows rolling along the front
+    for (let i = 0; i < 34; i++) {
+      const px = L + ((i * 131.7 + now * 0.05 * ((i % 3) + 1)) % (R - L)), r = 40 + ((i * 37) % 60);
+      const py = top + wave(px) - r * 0.3 + Math.sin(now / 280 + i) * 14;
+      const pg = x.createRadialGradient(px, py, 0, px, py, r);
+      pg.addColorStop(0, i % 2 ? 'rgba(232,184,124,.75)' : 'rgba(186,124,66,.8)'); pg.addColorStop(1, 'rgba(210,150,90,0)');
+      x.fillStyle = pg; x.fillRect(px - r, py - r, r * 2, r * 2);
+    }
+    // sand whipped up out of the front
+    x.strokeStyle = 'rgba(245,210,150,.6)'; x.lineWidth = 2; x.lineCap = 'round';
+    for (let i = 0; i < 60; i++) {
+      const px = L + ((i * 97.7) % (R - L)), life = (now / 650 + i * 0.37) % 1;
+      const py = top + 30 - life * 190;
+      x.globalAlpha = 1 - life;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + 16 + (i % 4) * 6, py - 8); x.stroke();
+    }
+    // bar pieces torn off and tumbling into it
+    x.globalAlpha = 1;
+    for (let i = 0; i < 4; i++) {
+      const life = (now / 900 + i * 0.25) % 1, px = cx + (i % 2 ? 1 : -1) * (HOLDX + 20 + i * 14);
+      const py = top - 50 + life * 140;
+      x.save(); x.translate(px, py); x.rotate(life * 9 + i); x.globalAlpha = 1 - life;
+      x.fillStyle = '#3a3d44'; x.fillRect(-14, -4, 28, 8); x.restore();
+    }
+    x.restore();
+  }
+
   function bird(run, now) {
     const draw = (bx, by, dir, flap) => {
       x.save(); x.translate(bx, by); x.scale(dir, 1);
@@ -709,7 +754,7 @@ export function createRenderer(canvas, hooks = {}) {
     if (first) {
       particles(dt, false);
       const gl = use3d ? (c) => g3.frameFP({ ...c, sky: f, now, flash }) : null;
-      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
+      fp.draw(run, now, st, { LW, LH, dt, storm: run.storm ? run.storm.y : -99, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
       x.restore();
       weather(run, now, dt, f);
       vignette(st.adren, now);
@@ -740,6 +785,7 @@ export function createRenderer(canvas, hooks = {}) {
       if (wonAt !== null) finale(now); else climber(run, now);
     }
     bird(run, now);
+    sandstorm(run, now);
     particles(dt);
     x.restore();
 

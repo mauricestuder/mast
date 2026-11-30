@@ -3,7 +3,7 @@
 // kind: 'steel' | 'rust' | 'ice'. next = the hold you must grab now.
 
 const PAL = {
-  steel: ['#8c96a0', '#56606b', '#353c45', '#1c2026'], // dark gunmetal: the broken stumps are the bright ones
+  steel: ['#f4f7fa', '#b9c3cc', '#6f7a85', '#3c444d'], // bright steel: the broken stumps are the dark ones
   rust: ['#d98a4c', '#a0532a', '#6b3016', '#3a1a0b'],
   ice: ['#f2fdff', '#9ee3ff', '#4aa8dc', '#245f86'],
 };
@@ -172,9 +172,9 @@ export function stub(x, { cx, cy, w, h, side, i = 0, now = 0 }) {
     x.lineTo(0, r);
     x.closePath();
   };
-  // bright bare metal (the good bars are dark, rust is brown), glowing hot where it tore
+  // scorched dark metal (the good bars are bright, rust is brown), glowing hot where it tore
   const g = x.createLinearGradient(0, -r, 0, r);
-  g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, '#dfe4ea'); g.addColorStop(1, '#9aa2ac');
+  g.addColorStop(0, '#6c7078'); g.addColorStop(0.45, '#2e3136'); g.addColorStop(1, '#0e0f12');
   x.save(); x.shadowColor = 'rgba(255,120,20,.85)'; x.shadowBlur = h * 1.1;
   shape(); x.fillStyle = g; x.fill(); x.restore();
   x.save(); shape(); x.clip();

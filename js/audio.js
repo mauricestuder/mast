@@ -75,8 +75,12 @@ export function tick() { tone(1200, 'sine', 0.05, 0.03); } // a gust's beat
 export function save() { tone(660, 'triangle', 0.12, 0.08); tone(990, 'triangle', 0.1, 0.12, 0.06); }
 
 export function fall() {
-  noise(400, 0.8, 0.5, 1.6, 0, 'bandpass', 2500);
-  tone(500, 'sine', 0.1, 1.2, 0, 120);
+  // the grip goes: a metal clank and a gasp of scraping, then the wind rushing past
+  tone(220, 'square', 0.12, 0.09, 0, 110);
+  tone(1320, 'triangle', 0.07, 0.25, 0);
+  noise(1600, 0.35, 0.3, 0.22, 0, 'bandpass', 3000);
+  noise(400, 0.9, 0.6, 1.5, 0.22, 'bandpass', 2500);
+  tone(620, 'sine', 0.12, 1.3, 0.22, 110);
 }
 
 /** Safe mode: short scrape down the ladder, then a clank when you catch a rung. */

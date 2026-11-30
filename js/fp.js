@@ -1,8 +1,9 @@
 // First-person view: you hang on the ladder and look up the mast.
 // A tiny hand-made 3D renderer on Canvas 2D (no library, so the game still works offline).
 // World units are metres: X across the ladder, Y up (hold i sits at i + OFF), Z away from you.
-import { grip, stub, poleClamp } from './grip.js';
+import { stubLook } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
+import { hanging, fallProgress } from './game.js';
 
 const OFF = 2;
 // Sizes come from the side view (in metres), squeezed across by K: the side view's climber is a
@@ -22,7 +23,7 @@ export function createFirstPerson(front, dims) {
   const D = dims.W * 1.6 * K; // depth of the mast
   let LW = 1600, LH = 900, f = 500, cx0 = 800, cy0 = 450;
   let pitch = 0.9, sp = 0, cp = 1, ey = 0;
-  let pitchNow = 0.9;
+  let pitchNow = 0.9, roll = 0;
 
   // camera space: [right, up, forward]
   function cam(X, Y, Z) {
@@ -55,15 +56,142 @@ export function createFirstPerson(front, dims) {
     return true;
   }
 
+
+  // ---------- round metal tubes in perspective (the bars) ----------
+  const PALS = {
+    steel: ['#ffffff', '#d3dae1', '#8a959f', '#3a424b'],
+    rust: ['#e39a5c', '#a8582c', '#6b3016', '#2e1408'],
+    ice: ['#ffffff', '#b8ecff', '#4aa8dc', '#1f5578'],
+    tape: ['#d8ffe8', '#62f2a0', '#1fa05c', '#0b4d2a'],
+    dark: ['#8a929c', '#4f5862', '#2c333a', '#14181c'],
+    broken: ['#6c7078', '#34373d', '#1a1c20', '#08090b'],
+  };
+  const hash = (i, k) => { const v = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return v - Math.floor(v); };
+  // a lit cylinder between two 3D points; returns its screen ends, radii and the "up" normal
+  function tube(A, B, rad, pal, caps = true) {
+    let a = cam(...A), b = cam(...B);
+    if (a[2] < NEAR && b[2] < NEAR) return null;
+    if (a[2] < NEAR || b[2] < NEAR) {
+      const t = (NEAR - a[2]) / (b[2] - a[2]), P = [lerp(a[0], b[0], t), lerp(a[1], b[1], t), NEAR];
+      if (a[2] < NEAR) a = P; else b = P;
+    }
+    const p = scr(a), q = scr(b), ra = rad * f / a[2], rb = rad * f / b[2];
+    const dx = q[0] - p[0], dy = q[1] - p[1], L = Math.hypot(dx, dy) || 1;
+    let nx = -dy / L, ny = dx / L;
+    if (ny > 0) { nx = -nx; ny = -ny; } // n points up the screen: the lit side
+    const rm = Math.max(ra, rb), mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+    const g = x.createLinearGradient(mx + nx * rm, my + ny * rm, mx - nx * rm, my - ny * rm);
+    g.addColorStop(0, pal[1]); g.addColorStop(0.18, pal[0]); g.addColorStop(0.42, pal[1]); g.addColorStop(0.78, pal[2]); g.addColorStop(1, pal[3]);
+    const body = () => {
+      x.beginPath();
+      x.moveTo(p[0] + nx * ra, p[1] + ny * ra); x.lineTo(q[0] + nx * rb, q[1] + ny * rb);
+      x.lineTo(q[0] - nx * rb, q[1] - ny * rb); x.lineTo(p[0] - nx * ra, p[1] - ny * ra); x.closePath();
+    };
+    const ang = Math.atan2(dy, dx);
+    x.fillStyle = g; body(); x.fill();
+    if (caps) for (const [c, r] of [[p, ra], [q, rb]]) { x.beginPath(); x.ellipse(c[0], c[1], r * 0.38, r, ang, 0, 7); x.fill(); }
+    x.strokeStyle = 'rgba(8,10,14,.55)'; x.lineWidth = Math.max(0.8, rm * 0.12);
+    body(); x.stroke();
+    return { p, q, ra, rb, nx, ny, ang };
+  }
+  // the standoff from the pole and a clamp round it
+  function mount(sd, y, X, rad, rust) {
+    const pal = rust ? PALS.rust : PALS.dark;
+    tube([sd * LAD, y - rad * 1.5, 0], [sd * LAD, y + rad * 1.5, 0], rad * 1.35, pal);
+    tube([sd * LAD, y, 0], [X, y, BZ], rad * 0.6, pal);
+  }
+  const BH = dims.HL / 2 * K, BR = BH * 0.17, BZ = -0.2 * K; // bar half length, radius, depth in front of the pole
+  // one whole bar on pole sd; returns where a glove closes round it
+  function bar(sd, y, kind, next, now, i) {
+    const out = sd * (HX + BH), inn = sd * (HX - BH);
+    mount(sd, y, out, BR, kind === 'rust');
+    if (next) {
+      const a = project(out, y, BZ), b = project(inn, y, BZ);
+      if (a && b) {
+        const pl = 0.5 + 0.5 * Math.sin(now / 110), r = BR * f / a[2];
+        x.save(); x.lineCap = 'round'; x.shadowColor = '#7dffb0'; x.shadowBlur = r * (2 + pl * 2);
+        x.strokeStyle = `rgba(125,255,176,${0.35 + pl * 0.3})`; x.lineWidth = r * (3 + pl);
+        x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); x.restore();
+      }
+    }
+    const t = tube([out, y, BZ], [inn, y, BZ], BR, PALS[kind]);
+    if (!t) return null;
+    const at = (u) => [lerp(t.p[0], t.q[0], u), lerp(t.p[1], t.q[1], u)], rAt = (u) => lerp(t.ra, t.rb, u);
+    if (next && kind === 'steel') {
+      // green grip tape round the middle, with a spiral wrap
+      const tp = tube([lerp(out, inn, 0.2), y, BZ], [lerp(out, inn, 0.8), y, BZ], BR * 1.06, PALS.tape, false);
+      if (tp) {
+        x.strokeStyle = 'rgba(0,60,30,.5)'; x.lineWidth = Math.max(1, tp.ra * 0.22);
+        for (let k = 1; k < 8; k++) {
+          const u = k / 8, c = [lerp(tp.p[0], tp.q[0], u), lerp(tp.p[1], tp.q[1], u)], r = lerp(tp.ra, tp.rb, u) * 0.95;
+          x.beginPath(); x.moveTo(c[0] + tp.nx * r + 4 * Math.cos(tp.ang) * r * 0.2, c[1] + tp.ny * r); x.lineTo(c[0] - tp.nx * r - Math.cos(tp.ang) * r * 0.5, c[1] - tp.ny * r); x.stroke();
+        }
+      }
+    }
+    if (kind === 'rust') {
+      for (let k = 0; k < 9; k++) {
+        const u = 0.08 + hash(i, k) * 0.84, c = at(u), r = rAt(u), o = (hash(i, k + 9) - 0.4) * r * 1.4;
+        x.fillStyle = k % 2 ? 'rgba(40,14,4,.75)' : 'rgba(255,160,90,.6)';
+        x.beginPath(); x.ellipse(c[0] - t.nx * o, c[1] - t.ny * o, r * (0.18 + hash(i, k + 3) * 0.2), r * 0.14, t.ang, 0, 7); x.fill();
+      }
+      // a crack right through it
+      const c = at(0.5), r = rAt(0.5);
+      x.strokeStyle = '#ffb070'; x.lineWidth = Math.max(1, r * 0.2);
+      x.beginPath(); x.moveTo(c[0] - r * 0.4 + t.nx * r, c[1] + t.ny * r); x.lineTo(c[0] + r * 0.2, c[1]); x.lineTo(c[0] - r * 0.1 - t.nx * r, c[1] - t.ny * r); x.stroke();
+    }
+    if (kind === 'ice') {
+      x.fillStyle = 'rgba(255,255,255,.95)';
+      for (let k = 0; k < 10; k++) { const u = hash(i, k), c = at(u), r = rAt(u); x.beginPath(); x.arc(c[0] + t.nx * r * 0.75, c[1] + t.ny * r * 0.75, r * (0.15 + hash(i, k + 2) * 0.2), 0, 7); x.fill(); }
+      // icicles underneath
+      x.fillStyle = 'rgba(220,248,255,.9)';
+      for (let k = 0; k < 4; k++) {
+        const u = 0.15 + k * 0.23, c = at(u), r = rAt(u), l = r * (1.2 + hash(i, k + 7) * 1.6);
+        x.beginPath(); x.moveTo(c[0] - r * 0.3, c[1] + r * 0.8); x.lineTo(c[0] + r * 0.3, c[1] + r * 0.8); x.lineTo(c[0], c[1] + r * 0.8 + l); x.fill();
+      }
+    }
+    // the hold you grab first: it looks slightly worn shiny where hands go
+    return { at: at(0.5), h: rAt(0.5) * 2 };
+  }
+  // the other pole's bar has snapped: a dark bent stump with a glowing torn end and sparks
+  function broken(sd, y, now, i) {
+    const { len, bend } = stubLook(i), L = BH * 2 * len, out = sd * (HX + BH);
+    mount(sd, y, out, BR, false);
+    const end = [out - sd * Math.cos(bend) * L, y - Math.sin(bend) * L, BZ];
+    const t = tube([out, y, BZ], end, BR * 0.92, PALS.broken, false);
+    if (!t) return;
+    const [qx, qy] = t.q, r = t.rb;
+    x.save();
+    const glow = x.createRadialGradient(qx, qy, 0, qx, qy, r * 3.2);
+    glow.addColorStop(0, 'rgba(255,200,90,.85)'); glow.addColorStop(0.35, 'rgba(255,110,20,.45)'); glow.addColorStop(1, 'rgba(255,80,0,0)');
+    x.fillStyle = glow; x.beginPath(); x.arc(qx, qy, r * 3.2, 0, 7); x.fill();
+    // jagged torn face
+    x.translate(qx, qy); x.rotate(t.ang);
+    x.fillStyle = '#ff8a20';
+    x.beginPath(); x.moveTo(-r * 0.2, -r); x.lineTo(r * 0.35, -r * 0.45); x.lineTo(-r * 0.05, -r * 0.05); x.lineTo(r * 0.45, r * 0.35); x.lineTo(0, r); x.lineTo(-r * 0.4, r * 0.2); x.closePath(); x.fill();
+    x.strokeStyle = '#fff3c0'; x.lineWidth = Math.max(1, r * 0.22);
+    x.beginPath(); x.moveTo(-r * 0.2, -r); x.lineTo(r * 0.35, -r * 0.45); x.lineTo(-r * 0.05, -r * 0.05); x.lineTo(r * 0.45, r * 0.35); x.lineTo(0, r); x.stroke();
+    x.restore();
+    for (let d = 0; d < 4; d++) {
+      const u = (now / 650 + d / 4 + hash(i, 50)) % 1;
+      x.fillStyle = `rgba(255,${180 + d * 18},60,${1 - u})`;
+      x.beginPath(); x.arc(qx + (d - 1.5) * r * 0.4 + Math.sin(u * 7 + d) * r * 0.3, qy + r + u * r * 6, Math.max(1, r * 0.16), 0, 7); x.fill();
+    }
+  }
+
   function setup(run, now, a, st) {
     LW = a.LW; LH = a.LH;
     const portrait = LH > LW * 1.2;
     f = Math.min(LW * (portrait ? 0.5 : 0.58), LH * 0.72);
     // pitch: look up the ladder; look down while falling
     let target = portrait ? 0.82 : 0.9;
-    if (run.mode === 'falling') target = run.safe ? 0.55 : -0.9;
+    roll = 0;
+    if (run.mode === 'falling') {
+      if (run.safe) target = 0.55;
+      else if (hanging(run, now)) target = 1.05; // your eyes go to the hands slipping off
+      else { const p = fallProgress(run, now); target = -0.9; roll = Math.sin((now - run.fall.t0) / 210) * (0.15 + 0.4 * p) + p * 0.5 * (run.lastSide === 'L' ? 1 : -1); }
+    }
     if (run.mode === 'down') target = -1.1;
-    pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 7 : 5));
+    pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 9 : 5));
     pitch = pitchNow; sp = Math.sin(pitch); cp = Math.cos(pitch);
     cx0 = LW / 2;
     // put the ladder's vanishing point near the top of the screen (while climbing)
@@ -207,7 +335,7 @@ export function createFirstPerson(front, dims) {
 
   // ---------- holds ----------
   function holds(run, now, flash) {
-    if (run.mode === 'falling' || run.mode === 'down') return;
+    if ((run.mode === 'falling' && !hanging(run, now)) || run.mode === 'down') return;
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4;
@@ -219,24 +347,11 @@ export function createFirstPerson(front, dims) {
       const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
       const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
       const next = k === 1 && run.mode === 'climb';
-      const hw = dims.HL / 2 * K, z0 = -0.2 * K; // grip half length and centre (side3d: HZ - LZ)
-      const q = project(X, y, z0), qa = project(X - hw, y, z0), qb = project(X + hw, y, z0);
-      if (!q || !qa || !qb) continue;
       const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      // the other pole: its bar has broken, only a bent or snapped stump is left
-      const sX = -X, qs = project(sX, y, z0), qsa = project(sX - hw, y, z0), qsb = project(sX + hw, y, z0);
-      if (qs && qsa && qsb) {
-        x.strokeStyle = '#2f363e';
-        line([-side * LAD, y, 0], [-side * LAD, y, z0], 0.05);
-        const sw = Math.abs(qsb[0] - qsa[0]);
-        stub(x, { cx: qs[0], cy: qs[1], w: sw, h: sw * 0.34, side: -side, i, now });
-      }
-      // the clamp from the pole out to the bar's outer end
-      x.strokeStyle = rusty ? '#5a2a12' : '#2f363e';
-      line([side * LAD, y, 0], [side * LAD, y, z0], 0.05);
-      grip(x, { cx: q[0], cy: q[1], w: Math.abs(qb[0] - qa[0]), h: Math.abs(qb[0] - qa[0]) * 0.34, side, kind, next, now, i });
+      broken(-side, y, now, i); // the other pole: its bar has broken
+      bar(side, y, kind, next, now, i);
       x.restore();
     }
   }
@@ -347,22 +462,17 @@ export function createFirstPerson(front, dims) {
   // ---------- your hands ----------
   // Hand over hand: one glove on the hold just grabbed, the other on the hold below it.
   // The held bars are drawn here, right under the gloves, so the hands really close round them.
-  const HW = dims.HL / 2 * K, Z0 = -0.2 * K; // grip half length and centre, same as holds()
   function heldBar(run, now, i) {
     if (i < 1 || i > TOP) return null;
-    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, X = sd * HX, y = i + OFF;
-    const q = project(X, y, Z0), qa = project(X - HW, y, Z0), qb = project(X + HW, y, Z0);
-    if (!q || !qa || !qb) return null;
+    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, y = i + OFF;
+    if (!project(sd * HX, y, BZ)) return null;
     const ev = run.mode === 'event' && run.ev && run.ev.i === i ? run.ev.type : null;
     const kind = ev === 'rust' ? 'rust' : ev === 'slip' ? 'ice' : 'steel';
-    const w = Math.abs(qb[0] - qa[0]);
-    return { draw() {
-      x.save();
-      x.strokeStyle = kind === 'rust' ? '#5a2a12' : '#2f363e';
-      line([sd * LAD, y, 0], [sd * LAD, y, Z0], 0.05);
-      grip(x, { cx: q[0], cy: q[1], w, h: w * 0.34, side: sd, kind, now, i });
-      x.restore();
-    }, at: [q[0] - sd * w * 0.12, q[1]], side: sd, h: w * 0.34 };
+    let g = null;
+    const b = { draw() { x.save(); g = bar(sd, y, kind, false, now, i); x.restore(); if (g) { b.at = g.at; b.h = g.h; } }, side: sd };
+    const p = project(sd * HX, y, BZ);
+    b.at = [p[0], p[1]]; b.h = BR * 2 * f / p[2];
+    return b;
   }
   function hands(run, now, grabT) {
     if (run.mode === 'down') return;
@@ -375,7 +485,7 @@ export function createFirstPerson(front, dims) {
       if (!p) return [cx0 + Math.sign(X) * LW * 0.3, floorY];
       return [p[0], Math.min(p[1], floorY)];
     };
-    const onLadder = run.mode !== 'falling';
+    const hang = hanging(run, now), onLadder = run.mode !== 'falling' || hang;
     // where each hand holds on: a bar, or a ladder rail below the first hold
     const spot = (j, railSide) => {
       const b = onLadder ? heldBar(run, now, j) : null;
@@ -403,7 +513,13 @@ export function createFirstPerson(front, dims) {
     if (ev && ev.type === 'slip') { const s = 40 * u + Math.sin(now / 40) * 10 * u; up = [up[0], up[1] + s]; dn = [dn[0], dn[1] + s * 0.6]; }
     if (ev && ev.type === 'rust') up = [up[0] + Math.sin(now / 30) * 8 * u, up[1] + 30 * u];
     if (ev && ev.type === 'gust') { const g = (ev.side === 'L' ? 1 : -1) * Math.sin(now / 60) * 10 * u; up = [up[0] + g, up[1]]; dn = [dn[0] + g, dn[1]]; }
-    if (run.mode === 'falling' && !run.safe) {
+    let slid = 0;
+    if (hang) { // the grip goes: both gloves slide off their bars
+      const k = (now - run.fall.t0) / run.fall.hang; slid = k;
+      const d = k * k * 150 * u, j = Math.sin(now / 22) * 6 * u * k;
+      up = [up[0] + j, up[1] + d]; dn = [dn[0] - j, dn[1] + d * 0.8];
+    }
+    if (run.mode === 'falling' && !run.safe && !hang) {
       up = [cx0 + side * LW * 0.28 + Math.sin(now / 70) * 40 * u, LH * 0.55 + Math.cos(now / 80) * 60 * u];
       dn = [cx0 - side * LW * 0.3 + Math.cos(now / 70) * 40 * u, LH * 0.6 + Math.sin(now / 90) * 60 * u];
     }
@@ -412,7 +528,7 @@ export function createFirstPerson(front, dims) {
     if (top.bar) top.bar.draw();
     // the arm comes from the shoulder on the side of the hold; with both holds on one side, cross over
     const armSideU = sU, armSideD = low.side === sU ? -sU : low.side;
-    const gripped = (h, b) => !!b && Math.hypot(h[0] - b.at[0], h[1] - b.at[1]) < 6 * u;
+    const gripped = (h, b) => !!b && Math.hypot(h[0] - b.at[0], h[1] - b.at[1]) < 6 * u + slid * 40 * u && slid < 0.35;
     arm(dn, armSideD, u, gripped(dn, low.bar) ? low.bar.h : 0);
     arm(up, armSideU, u, gripped(up, top.bar) ? top.bar.h : 0);
   }
@@ -462,12 +578,12 @@ export function createFirstPerson(front, dims) {
     const f01 = clamp(a.dh / TOP);
     if (a.gl) {
       x = a.back; ground(f01, a.dh, false); x = front;
-      a.gl({ K, ey, camZ: CAMZ, pitch, roll: a.sway * 4, f: f * a.px, cx: cx0 * a.px, cy: cy0 * a.px, near: NEAR });
+      a.gl({ K, ey, camZ: CAMZ, pitch, roll: a.sway * 4 + roll, f: f * a.px, cx: cx0 * a.px, cy: cy0 * a.px, near: NEAR });
     } else ground(f01, a.dh);
     clouds(a.dh, now);
     x.save();
     // gusts tilt your head
-    x.translate(cx0, cy0); x.rotate(a.sway * 4); x.translate(-cx0, -cy0);
+    x.translate(cx0, cy0); x.rotate(a.sway * 4 + roll); x.translate(-cx0, -cy0);
     tower(run, now, a.dh, !!a.gl);
     recordRing(st.record);
     holds(run, now, a.flash);

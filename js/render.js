@@ -2,7 +2,7 @@
 // at least 900 tall and 720 wide, and the canvas is scaled to fit any screen.
 import { grip, stub, poleClamp } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
-import { fallHeight } from './game.js';
+import { fallHeight, fallProgress, hanging } from './game.js';
 import { createFirstPerson } from './fp.js';
 import { createSide3D } from './side3d.js';
 import { createRig } from './rig.js';
@@ -100,7 +100,7 @@ export function createRenderer(canvas, hooks = {}) {
     }
     if (r === 'fall') shake = Math.max(shake, 10);
     if (r === 'caught') { shake = Math.max(shake, 9); burst(hm, cx, 18, '#ffd27a', 5, 0.8); }
-    if (r === 'down') { shake = 22; burst(run.fall.to + 0.2, cx, 40, '#c9925e', 9, 1.5); }
+    if (r === 'down') { shake = 26; impact = 1; burst(run.fall.to + 0.2, cx, 40, '#c9925e', 9, 1.5); }
     if (r === 'record') burst(hm + 1, cx, 50, '#ffd84a', 10, 3);
     if (r === 'win') for (let i = 0; i < 6; i++) setTimeout(() => burst(TOP + OFF + 6 + Math.random() * 4, cx + (Math.random() - 0.5) * 500, 40, ['#ffd84a', '#7dffb0', '#ff6a8a', '#8ad8ff'][i % 4], 8, 3), i * 260);
   }
@@ -292,7 +292,7 @@ export function createRenderer(canvas, hooks = {}) {
   }
 
   function holds(run, now) {
-    if (run.mode === 'falling' || run.mode === 'down') return;
+    if ((run.mode === 'falling' && !hanging(run, now)) || run.mode === 'down') return;
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4; // lightning shows what's ahead
@@ -408,7 +408,7 @@ export function createRenderer(canvas, hooks = {}) {
     if (ev && ev.type === 'gust') lean = (ev.side === 'L' ? 1 : -1) * (26 + Math.sin(now / 60) * 8) * (1 - ev.got / ev.count * 0.7);
     if (ev && ev.type === 'bird') lean = (ev.need === 'L' ? -1 : 1) * 6;
     if (ev && (ev.type === 'slip' || ev.type === 'rust')) jit = Math.sin(now / 25) * 4;
-    if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : (now - run.fall.t0) / 260;
+    if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : hanging(run, now) ? Math.sin((now - run.fall.t0) / 28) * 0.1 : (now - run.fall.t0 - run.fall.hang) / 230;
     const side = run.lastSide === 'L' ? -1 : 1;
 
     const X0 = x; if (use3d) x = rig;
@@ -420,7 +420,7 @@ export function createRenderer(canvas, hooks = {}) {
 
     const slipping = ev && ev.type === 'slip';
     const drop = slipping ? 22 + Math.sin(now / 40) * 4 : 0;
-    const flail = run.mode === 'falling' || run.mode === 'down';
+    const flail = (run.mode === 'falling' && !hanging(run, now)) || run.mode === 'down';
     // climbing motion: the new hand reaches up to its hold, the body pulls up after it, a foot steps
     const climbing = run.mode === 'climb' || run.mode === 'event';
     // same side as the hold before: a two-step move (see the hand targets below)
@@ -634,6 +634,41 @@ export function createRenderer(canvas, hooks = {}) {
     x.fillStyle = g; x.fillRect(0, 0, LW, LH);
   }
 
+  // a real fall: red jolt when the grip goes, then speed lines and a closing tunnel, white flash on impact
+  let impact = 0;
+  const h01 = (i, k) => { const v = Math.sin(i * 91.7 + k * 47.3) * 43758.5453; return v - Math.floor(v); };
+  function fallFx(run, now, dt) {
+    if (run.mode === 'falling' && !run.safe) {
+      const t = now - run.fall.t0;
+      if (hanging(run, now)) {
+        x.fillStyle = `rgba(255,30,10,${0.32 * (1 - t / run.fall.hang) + 0.08})`; x.fillRect(0, 0, LW, LH);
+        shake = Math.max(shake, 7);
+      } else {
+        const p = fallProgress(run, now), v = clamp(0.35 + p * 1.2);
+        x.save(); x.lineCap = 'round';
+        const n = Math.round(30 + 50 * v);
+        for (let i = 0; i < n; i++) {
+          const sd = i % 2 ? 1 : -1, px = LW / 2 + sd * LW * (0.12 + 0.4 * h01(i, 1));
+          const len = LH * (0.06 + 0.32 * v) * (0.5 + h01(i, 2));
+          const span = LH + len * 2, py = LH + len - ((now * (0.9 + h01(i, 3)) * (0.5 + 2.6 * v) + h01(i, 4) * span) % span);
+          x.strokeStyle = `rgba(255,255,255,${(0.12 + 0.35 * v) * (0.4 + 0.6 * h01(i, 5))})`;
+          x.lineWidth = 1 + h01(i, 6) * 3 * v;
+          x.beginPath(); x.moveTo(px, py); x.lineTo(px, py + len); x.stroke();
+        }
+        x.restore();
+        const R = Math.hypot(LW, LH) / 2;
+        const g = x.createRadialGradient(LW / 2, LH / 2, R * (0.42 - 0.25 * v), LW / 2, LH / 2, R);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, `rgba(25,0,0,${0.35 + 0.3 * v})`); g.addColorStop(1, `rgba(10,0,0,${0.75 + 0.2 * v})`);
+        x.fillStyle = g; x.fillRect(0, 0, LW, LH);
+        shake = Math.max(shake, 3 + 6 * v);
+      }
+    }
+    if (impact > 0) {
+      x.fillStyle = `rgba(255,245,235,${impact * 0.85})`; x.fillRect(0, 0, LW, LH);
+      impact = Math.max(0, impact - dt * 2.6);
+    }
+  }
+
   // ---------- frame ----------
   function draw(run, now, dt, st) {
     if (window.innerWidth !== sizedW || window.innerHeight !== sizedH) resize(); // catches a missed resize event
@@ -678,6 +713,7 @@ export function createRenderer(canvas, hooks = {}) {
       x.restore();
       weather(run, now, dt, f);
       vignette(st.adren, now);
+      fallFx(run, now, dt);
       return;
     }
     x.translate(cx, LH); x.rotate(sway); x.translate(-cx, -LH);
@@ -689,7 +725,7 @@ export function createRenderer(canvas, hooks = {}) {
       // climber: the same drawing code, recorded as 3D parts
       rig.begin((lx, ly) => [(lx - cx) / RUNG, dh + OFF - (ly - anchorY) / RUNG], depthOf);
       if (wonAt !== null) finale(now); else climber(run, now);
-      g3.frame({ plane, f, now, flash, holds: holdList(run), shapes: rig.shapes() });
+      g3.frame({ plane, f, now, flash, holds: holdList(run, now), shapes: rig.shapes() });
       const proj = (X, Y, Z) => { const p = g3.project(X, Y, Z); if (!p) return null; const q = inv.transformPoint(new DOMPoint(p[0], p[1])); return [q.x, q.y]; };
       lights3d(now, proj);
       recordLine(st.record);
@@ -710,12 +746,13 @@ export function createRenderer(canvas, hooks = {}) {
     cloudsFront();
     if (wonAt === null || T < 1.2) weather(run, now, dt, f);
     vignette(st.adren, now);
+    fallFx(run, now, dt);
   }
 
   // ---------- 3D helpers (2D bits drawn on top of the 3D mast) ----------
-  function holdList(run) {
+  function holdList(run, now) {
     const out = [];
-    if (run.mode === 'falling' || run.mode === 'down' || wonAt !== null) return out;
+    if ((run.mode === 'falling' && !hanging(run, now)) || run.mode === 'down' || wonAt !== null) return out;
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4;
@@ -733,7 +770,7 @@ export function createRenderer(canvas, hooks = {}) {
 
   // pulsing ring around the hold you need next, so it still pops at a glance
   function holdRings(run, now, proj) {
-    for (const h of holdList(run)) {
+    for (const h of holdList(run, now)) {
       if (!h.next) continue;
       const p = proj(h.X, h.Y, 0.32);
       if (!p) continue;

@@ -36,11 +36,15 @@ function startEvent(run, now) {
   return true;
 }
 
+export const HANG = 260;
+
 function startFall(run, now, cause) {
   const to = run.safe ? Math.max(run.start, run.h - SAFE_DROP) : run.practice ? run.start : 0;
   run.mode = 'falling';
   run.cause = cause;
-  run.fall = { from: run.h, to, t0: now, dur: run.safe ? 420 : 650 + (run.h - to) * 1.7 };
+  // a real fall: a split second where the grip goes (hang), then an accelerating drop
+  const hang = run.safe ? 0 : HANG;
+  run.fall = { from: run.h, to, t0: now, hang, dur: run.safe ? 420 : hang + 520 + (run.h - to) * 1.4 };
   run.ev = null;
   return 'fall';
 }
@@ -117,6 +121,17 @@ export function speed(run, now) {
 /** Height shown on screen while falling (accelerating drop). */
 export function fallHeight(run, now) {
   const f = run.fall;
-  const p = Math.min(1, (now - f.t0) / f.dur);
+  const p = fallProgress(run, now);
   return f.from + (f.to - f.from) * p * p;
+}
+
+/** 0..1 through the drop (0 while still hanging on). */
+export function fallProgress(run, now) {
+  const f = run.fall, hang = f.hang || 0;
+  return Math.max(0, Math.min(1, (now - f.t0 - hang) / Math.max(1, f.dur - hang)));
+}
+
+/** True during the moment the grip goes, before the drop. */
+export function hanging(run, now) {
+  return run.mode === 'falling' && !!run.fall.hang && now - run.fall.t0 < run.fall.hang;
 }

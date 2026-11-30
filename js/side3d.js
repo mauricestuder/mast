@@ -199,14 +199,14 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   });
   function holdMats() {
     return {
-      steel: new THREE.MeshStandardMaterial({ color: 0x4e5864, metalness: 0.45, roughness: 0.35, transparent: true }), // dark: broken ones are the bright ones
+      steel: new THREE.MeshStandardMaterial({ color: 0xe8eef4, metalness: 0.35, roughness: 0.25, transparent: true }), // bright: broken ones are the dark ones
       rust: new THREE.MeshStandardMaterial({ color: 0xffffff, map: rustTex, metalness: 0.2, roughness: 0.95, transparent: true }),
       ice: new THREE.MeshStandardMaterial({ color: 0xffffff, map: frostTex, metalness: 0, roughness: 0.08, emissive: 0x1a6aa0, emissiveIntensity: 0.35, transparent: true }),
       tape: new THREE.MeshStandardMaterial({ color: 0xffffff, map: tapeTex, emissive: 0x2ee07f, emissiveIntensity: 0.5, roughness: 0.7, transparent: true }),
       dark: new THREE.MeshStandardMaterial({ color: 0x58626e, metalness: 0.3, roughness: 0.5, transparent: true }),
       icicle: new THREE.MeshStandardMaterial({ color: 0xe6fbff, roughness: 0.05, emissive: 0x4aa8dc, emissiveIntensity: 0.25, transparent: true, opacity: 0.9 }),
       raw: new THREE.MeshStandardMaterial({ color: 0xfff0b0, emissive: 0xff8a20, emissiveIntensity: 1.6, metalness: 0.2, roughness: 0.4, transparent: true }),
-      broken: new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9a8c80, emissiveIntensity: 0.5, metalness: 0.1, roughness: 0.4, transparent: true }),
+      broken: new THREE.MeshStandardMaterial({ color: 0x3a3d44, emissive: 0x3a1000, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.5, transparent: true }),
     };
   }
   const HL = 2 * (LADm - HXm), HR = 8 / RUNG, HZ = 0.32; // bar length in metres (pole inward), thickness in pixels

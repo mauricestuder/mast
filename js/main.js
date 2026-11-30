@@ -172,7 +172,7 @@ $('kDone').onclick = () => {
 const kbd = (a) => (keysNow()[a] || []).filter(Boolean).map((c) => `<kbd>${keyLabel(c)}</kbd>`).join('/') || '<kbd>—</kbd>';
 function fillKeyHints() {
   $('howKeys').innerHTML = `Keyboard: ${kbd('L')} left, ${kbd('R')} right, ${kbd('U')} = ↑, ${kbd('D')} = ↓, ${kbd('B')} duck, ${kbd('G')} brace, ${kbd('restart')} restart, ${kbd('pause')}/<kbd>ESC</kbd> pause. Change them in Settings → Keyboard controls.`;
-  $('deadKeys').textContent = `OR PRESS ${keyFor('L')} / ${keyFor('R')}`;
+  $('deadKeys').textContent = `or press ${keyFor('L')} / ${keyFor('R')}`;
 }
 fillKeyHints();
 
@@ -210,7 +210,7 @@ function fillSettings() {
 function setView(v) {
   save.settings.view = v === 'fp' ? 'fp' : 'side';
   storage.store(save);
-  $('mView').textContent = '👁 ' + (save.settings.view === 'fp' ? 'FIRST PERSON' : 'SIDE VIEW');
+  $('mView').textContent = save.settings.view === 'fp' ? 'FIRST PERSON' : 'SIDE VIEW';
   $('sView').value = save.settings.view;
 }
 const toggleView = () => setView(save.settings.view === 'fp' ? 'side' : 'fp');

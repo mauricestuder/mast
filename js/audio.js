@@ -90,6 +90,9 @@ export function slide() {
   tone(880, 'triangle', 0.06, 0.15, 0.42);
 }
 
+/** Clipping a crossbeam while falling. */
+export function clank() { tone(310, 'square', 0.16, 0.14, 0, 170); tone(1250, 'triangle', 0.09, 0.3); noise(2200, 1.5, 0.3, 0.12, 0, 'bandpass'); }
+
 export function thud() { tone(70, 'sine', 0.8, 0.6, 0, 30); tone(140, 'square', 0.12, 0.12, 0, 50); noise(300, 0.7, 0.7, 0.45, 0, 'lowpass'); noise(3000, 1, 0.25, 0.25, 0.01, 'bandpass'); }
 
 export function heartbeat(loud) {

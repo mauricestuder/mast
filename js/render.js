@@ -410,13 +410,13 @@ export function createRenderer(canvas, hooks = {}) {
     if (ev && ev.type === 'gust') lean = (ev.side === 'L' ? 1 : -1) * (26 + Math.sin(now / 60) * 8) * (1 - ev.got / ev.count * 0.7);
     if (ev && ev.type === 'bird') lean = (ev.need === 'L' ? -1 : 1) * 6;
     if (ev && (ev.type === 'slip' || ev.type === 'rust')) jit = Math.sin(now / 25) * 4;
-    if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : hanging(run, now) ? Math.sin((now - run.fall.t0) / 28) * 0.1 : (now - run.fall.t0 - run.fall.hang) / 230;
+    if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : hanging(run, now) ? Math.sin((now - run.fall.t0) / 28) * 0.1 : (now - run.fall.t0 - run.fall.hang) / 230 * run.fall.look.spin * run.fall.look.dir + (run.fall.look.hit !== null && fallProgress(run, now) > run.fall.look.hit ? run.fall.look.dir * -1.3 : 0);
     const side = run.lastSide === 'L' ? -1 : 1;
 
     const X0 = x; if (use3d && !g) x = rig;
     x.save();
     x.translate(cx + lean + jit, handsY);
-    if (run.mode === 'falling') { x.translate(0, 90); x.rotate(rot); x.translate(0, -90); }
+    if (run.mode === 'falling') { if (!run.safe) x.translate(run.fall.look.drift * 90 * fallProgress(run, now), 0); x.translate(0, 90); x.rotate(rot); x.translate(0, -90); }
     if (run.mode === 'down') { x.translate(0, 150); x.rotate(Math.PI / 2 * 0.95); x.translate(0, -150); }
     x.strokeStyle = '#14101a'; x.fillStyle = '#14101a'; x.lineCap = 'round'; x.lineJoin = 'round';
 
@@ -705,6 +705,12 @@ export function createRenderer(canvas, hooks = {}) {
         g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.55, `rgba(25,0,0,${0.35 + 0.3 * v})`); g.addColorStop(1, `rgba(10,0,0,${0.75 + 0.2 * v})`);
         x.fillStyle = g; x.fillRect(0, 0, LW, LH);
         shake = Math.max(shake, 3 + 6 * v);
+        const L = run.fall.look;
+        if (L.hit !== null && !L.hitDone && p > L.hit) { // clipped a crossbeam on the way down
+          L.hitDone = true; jolt = Math.max(jolt, 0.7); shake = Math.max(shake, 30);
+          burst(fallHeight(run, now) + OFF, cx, 26, '#ffd27a', 8, 2);
+          hooks.clank && hooks.clank();
+        }
       }
     }
     if (jolt > 0) { // the moment you miss: a red slam

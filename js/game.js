@@ -44,7 +44,11 @@ function startFall(run, now, cause) {
   run.cause = cause;
   // a real fall: a split second where the grip goes (hang), then an accelerating drop
   const hang = run.safe ? 0 : HANG;
-  run.fall = { from: run.h, to, t0: now, hang, dur: run.safe ? 420 : hang + 360 + Math.sqrt(run.h - to) * 26 };
+  run.fall = { from: run.h, to, t0: now, hang, dur: run.safe ? 420 : hang + 260 + Math.sqrt(run.h - to) * 19 };
+  // every fall looks a little different: which way you spin, how fast, drift, and maybe a crossbeam you clip on the way
+  const R = Math.random, d = run.h - to;
+  run.fall.look = { dir: R() < 0.5 ? -1 : 1, spin: 0.6 + R() * 0.9, drift: (R() - 0.5) * 2, wobble: 0.5 + R(), pitch: -0.7 - R() * 0.5,
+    hit: d > 6 && R() < 0.65 ? 0.25 + R() * 0.45 : null, hitDone: false };
   run.ev = null;
   return 'fall';
 }

@@ -188,7 +188,11 @@ export function createFirstPerson(front, dims) {
     if (run.mode === 'falling') {
       if (run.safe) target = 0.55;
       else if (hanging(run, now)) target = 1.05; // your eyes go to the hands slipping off
-      else { const p = fallProgress(run, now); target = -0.9; roll = Math.sin((now - run.fall.t0) / 210) * (0.15 + 0.4 * p) + p * 0.5 * (run.lastSide === 'L' ? 1 : -1); }
+      else {
+        const p = fallProgress(run, now), L = run.fall.look, hit = L.hit !== null && p > L.hit ? 1 : 0;
+        target = L.pitch + hit * 0.35 * Math.sin((now - run.fall.t0) / 40);
+        roll = L.dir * (Math.sin((now - run.fall.t0) / (150 / L.wobble)) * (0.15 + 0.4 * p) + p * 0.6 * L.spin) - hit * L.dir * 0.5;
+      }
     }
     if (run.mode === 'down') target = -1.1;
     pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 18 : 5));

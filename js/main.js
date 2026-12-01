@@ -21,7 +21,7 @@ let bannerTimers = {};
 let cineAt = 0; // finishing cutscene start (0 = none)
 
 const clock = () => performance.now() - pausedTotal;
-const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder() });
+const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder(), clank: () => screen === 'play' && sfx.clank() });
 
 // ---------------------------------------------------------------- screens
 const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win'];

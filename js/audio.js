@@ -1,5 +1,5 @@
 // All sound is synthesized: no audio files.
-let ctx = null, master = null, windGain = null, windFilter = null, noiseBuf = null, stormGain = null;
+let ctx = null, master = null, windGain = null, windFilter = null, noiseBuf = null, strainGain = null;
 let volume = 0.8;
 
 export function setVolume(v) { volume = v; if (master) master.gain.value = v; }
@@ -19,17 +19,25 @@ export function unlock() {
   windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 400; windFilter.Q.value = 0.7;
   windGain = ctx.createGain(); windGain.gain.value = 0;
   src.connect(windFilter).connect(windGain).connect(master); src.start();
-  // the sandstorm's roar
-  const s2 = ctx.createBufferSource(); s2.buffer = noiseBuf; s2.loop = true; s2.playbackRate.value = 0.6;
-  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 520;
-  stormGain = ctx.createGain(); stormGain.gain.value = 0;
-  s2.connect(lp).connect(stormGain).connect(master); s2.start();
+  // the mast groaning as bars tear off below you
+  const s2 = ctx.createBufferSource(); s2.buffer = noiseBuf; s2.loop = true; s2.playbackRate.value = 0.5;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 170; bp.Q.value = 4;
+  strainGain = ctx.createGain(); strainGain.gain.value = 0;
+  s2.connect(bp).connect(strainGain).connect(master); s2.start();
 }
 
-/** 0..1: how close the sandstorm is. */
-export function storm(k) {
+/** 0..1: how close the falling bars are. */
+export function strain(k) {
   if (!ctx) return;
-  stormGain.gain.setTargetAtTime(k * k * 0.55, ctx.currentTime, 0.2);
+  strainGain.gain.setTargetAtTime(k * k * 0.6, ctx.currentTime, 0.2);
+}
+
+/** A bar snapping off its pole; k = 0..1 how close to you. */
+export function snap(k) {
+  if (!ctx || k <= 0.02) return;
+  tone(1900 + Math.random() * 600, 'square', 0.05 * k, 0.04);
+  tone(420, 'triangle', 0.12 * k, 0.3, 0.01, 140);
+  noise(2600, 2, 0.18 * k, 0.1, 0, 'bandpass');
 }
 
 /** 0..1 height, gust boosts it. */

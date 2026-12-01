@@ -7,12 +7,12 @@ const GRACE = 90; // ms: a press of the wrong key right as an event starts is fo
 
 export const SAFE_DROP = 5; // safe mode: a mistake costs this many holds
 
-// The sandstorm: a wall of sand rising up the mast behind you, eating the bars. It starts with your
-// first grab and gets faster the higher it is; when it is far behind it catches up quickly, so it
-// always chases. If it reaches you, you fall.
-export const STORM_GAP = 14; // metres below you at the start
-export function stormSpeed(run) { // metres per second
-  const s = run.storm, gap = run.h - s.y;
+// The bars are falling off: starting below you, bar after bar snaps off the poles and drops away.
+// It starts with your first grab and gets faster the higher it is; when it is far behind it catches
+// up quickly, so it always chases. If it reaches the bar in your hand, you fall.
+export const CRUMBLE_GAP = 14; // metres below you at the start
+export function crumbleSpeed(run) { // metres per second
+  const s = run.crumble, gap = run.h - s.y;
   return 1.3 + 1.4 * Math.max(0, s.y) / run.course.top + Math.max(0, gap - 20) * 0.1;
 }
 
@@ -22,7 +22,7 @@ export function newRun(course, start = 0, practice = false, safe = false) {
     mode: 'climb', // climb | event | falling | down | won
     ev: null, done: new Set(), t0: null, time: 0,
     presses: [], fall: null, cause: '', maxH: start, lastSide: 'R',
-    storm: { y: start - STORM_GAP, t: null },
+    crumble: { y: start - CRUMBLE_GAP, t: null },
   };
 }
 
@@ -52,7 +52,7 @@ function startFall(run, now, cause) {
   const to = run.safe ? Math.max(run.start, run.h - SAFE_DROP) : run.practice ? run.start : 0;
   run.mode = 'falling';
   run.cause = cause;
-  if (run.safe) run.storm.y = Math.min(run.storm.y, to - STORM_GAP); // the slide gets you out ahead of it again
+  if (run.safe) run.crumble.y = Math.min(run.crumble.y, to - CRUMBLE_GAP); // the slide gets you out ahead of it again
   // a real fall: a split second where the grip goes (hang), then an accelerating drop
   const hang = run.safe ? 0 : HANG;
   run.fall = { from: run.h, to, t0: now, hang, dur: run.safe ? 420 : hang + 520 + (run.h - to) * 1.4 };
@@ -108,11 +108,11 @@ export function beatAt(ev, k) { return ev.t0 + ev.lead + k * ev.beat; }
  *  'caught' when a safe-mode slide ends and the climb goes on. */
 export function update(run, now) {
   if ((run.mode === 'climb' || run.mode === 'event') && run.t0 !== null) {
-    const s = run.storm;
-    if (s.t !== null) s.y += stormSpeed(run) * Math.max(0, now - s.t) / 1000;
+    const s = run.crumble;
+    if (s.t !== null) s.y += crumbleSpeed(run) * Math.max(0, now - s.t) / 1000;
     s.t = now;
-    if (s.y >= run.h - 1) return startFall(run, now, 'storm');
-  } else run.storm.t = null;
+    if (s.y >= run.h - 1) return startFall(run, now, 'crumble');
+  } else run.crumble.t = null;
   if (run.mode === 'event' && run.ev.type === 'gust' && now > beatAt(run.ev, run.ev.got) + run.ev.win) return startFall(run, now, 'gust');
   if (run.mode === 'event' && now - run.ev.t0 > run.ev.window) return startFall(run, now, run.ev.type);
   if (run.mode === 'falling' && now - run.fall.t0 >= run.fall.dur) {

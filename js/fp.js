@@ -192,6 +192,7 @@ export function createFirstPerson(front, dims) {
     }
     if (run.mode === 'down') target = -1.1;
     pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 9 : 5));
+    if (run.mode === 'climb' || run.mode === 'event') { const k = clamp(1 - (run.h - crumbleY - 1) / 6); roll += Math.sin(now / 23) * 0.012 * k; }
     pitch = pitchNow; sp = Math.sin(pitch); cp = Math.cos(pitch);
     cx0 = LW / 2;
     // put the ladder's vanishing point near the top of the screen (while climbing)
@@ -464,7 +465,7 @@ export function createFirstPerson(front, dims) {
   // The held bars are drawn here, right under the gloves, so the hands really close round them.
   function heldBar(run, now, i) {
     if (i < 1 || i > TOP) return null;
-    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, y = i + OFF;
+    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, y = i + OFF + sag(i, now);
     if (!project(sd * HX, y, BZ)) return null;
     const ev = run.mode === 'event' && run.ev && run.ev.i === i ? run.ev.type : null;
     const kind = ev === 'rust' ? 'rust' : ev === 'slip' ? 'ice' : 'steel';
@@ -572,37 +573,32 @@ export function createFirstPerson(front, dims) {
     x.restore();
   }
 
-  // the sandstorm below you: haze filling the screen from the bottom, sand whipping up past you
-  function sandstorm(run, now, sy0) {
-    if (run.mode === 'won') return;
-    const gap = run.h - sy0;
-    const k = run.mode === 'down' ? (run.cause === 'storm' ? 1 : 0) : clamp(1 - (gap - 1) / 22);
+  // the bars tearing off below you: sparks flying up from under the screen, a hot glow, the mast shaking
+  let crumbleY = -99;
+  const near = (i) => clamp(1 - (i - crumbleY) / 2.5); // 1 = this bar is about to go
+  function sag(i, now) { const n = near(i); return n <= 0 ? 0 : Math.cos(now / 13 + i * 3) * 0.03 * n - n * n * 0.1; }
+  function crumbleFx(run, now) {
+    if (!(run.mode === 'climb' || run.mode === 'event')) return;
+    const k = clamp(1 - (run.h - crumbleY - 1) / 12);
     if (k <= 0) return;
-    const hgt = LH * (0.18 + 0.75 * k * k);
+    const hgt = LH * (0.12 + 0.3 * k);
+    const pulse = 0.75 + 0.25 * Math.sin(now / 90);
     const g = x.createLinearGradient(0, LH - hgt, 0, LH);
-    g.addColorStop(0, 'rgba(214,160,96,0)'); g.addColorStop(0.45, `rgba(200,140,80,${0.45 * k + 0.1})`); g.addColorStop(1, `rgba(140,88,46,${0.55 + 0.4 * k})`);
+    g.addColorStop(0, 'rgba(255,90,20,0)'); g.addColorStop(1, `rgba(200,40,10,${(0.2 + 0.45 * k) * pulse})`);
     x.fillStyle = g; x.fillRect(0, LH - hgt, LW, hgt);
-    // billows at the edge
-    for (let i = 0; i < 14; i++) {
-      const px = ((i * 151.3 + now * 0.04 * ((i % 3) + 1)) % (LW + 200)) - 100, r = (40 + (i * 29) % 50) * (0.6 + k);
-      const py = LH - hgt * (0.55 + 0.15 * Math.sin(now / 300 + i));
-      const pg = x.createRadialGradient(px, py, 0, px, py, r * 1.6);
-      pg.addColorStop(0, `rgba(222,170,110,${0.3 + 0.25 * k})`); pg.addColorStop(1, 'rgba(222,170,110,0)');
-      x.fillStyle = pg; x.fillRect(px - r * 1.6, py - r * 1.6, r * 3.2, r * 3.2);
-    }
-    x.save(); x.strokeStyle = `rgba(245,210,150,${0.25 + 0.45 * k})`; x.lineCap = 'round';
-    for (let i = 0; i < 20 + 50 * k; i++) {
-      const px = (i * 83.3) % LW, life = (now / (500 - 200 * k) + i * 0.41) % 1;
-      const py = LH - life * hgt * 1.3;
-      x.globalAlpha = 1 - life; x.lineWidth = 1.5 + (i % 3);
-      x.beginPath(); x.moveTo(px, py); x.lineTo(px + 10 + (i % 5) * 4, py - 18 - 30 * k); x.stroke();
+    x.save(); x.lineCap = 'round';
+    for (let i = 0; i < 12 + 40 * k; i++) {
+      const px = (i * 83.3 + Math.sin(i) * 40) % LW, life = (now / (700 - 250 * k) + i * 0.41) % 1;
+      const py = LH - life * hgt * 1.6, d = 6 + (i % 4) * 3;
+      x.globalAlpha = 1 - life; x.strokeStyle = i % 3 ? '#ffb040' : '#fff0b0'; x.lineWidth = 1.5 + (i % 2);
+      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.sin(i * 7) * d, py - d * 2); x.stroke();
     }
     x.restore();
-    if (run.mode === 'down') { x.fillStyle = 'rgba(150,96,52,.85)'; x.fillRect(0, 0, LW, LH); }
   }
 
   /** a.gl: draw the mast in 3D (the side view's model); a.back is then the 2D layer behind it */
   function draw(run, now, st, a) {
+    crumbleY = a.crumble;
     setup(run, now, a, st);
     const f01 = clamp(a.dh / TOP);
     if (a.gl) {
@@ -620,7 +616,7 @@ export function createFirstPerson(front, dims) {
     birds(run, now, a.flyby);
     particles(a.parts, a.cxSide, a.rung);
     x.restore();
-    sandstorm(run, now, a.storm);
+    crumbleFx(run, now);
     hands(run, now, a.grabT);
     fog(a.dh);
   }

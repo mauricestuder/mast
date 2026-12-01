@@ -21,7 +21,7 @@ let bannerTimers = {};
 let cineAt = 0; // finishing cutscene start (0 = none)
 
 const clock = () => performance.now() - pausedTotal;
-const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder() });
+const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder(), snap: (k) => screen === 'play' && sfx.snap(k) });
 
 // ---------------------------------------------------------------- screens
 const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win'];
@@ -312,7 +312,7 @@ const EV_TEXT = {
 };
 const ARROW = { L: '←', R: '→', U: '↑', D: '↓', B: 'DUCK', G: 'BRACE' };
 const CAUSE = {
-  wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD', storm: 'THE SANDSTORM CAUGHT YOU',
+  wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD', crumble: 'YOUR BAR FELL OFF',
 };
 
 let ticked = 0; // beats of the current gust already ticked
@@ -446,17 +446,17 @@ let last = performance.now();
 let shown = {};
 function setText(id, v) { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } }
 
-/** 0..1: how close the sandstorm is below you. */
-function stormNear() {
+/** 0..1: how close the falling bars are below you. */
+function crumbleNear() {
   if (screen !== 'play' || !(run.mode === 'climb' || run.mode === 'event') || run.t0 === null) return 0;
-  return clamp01(1 - (run.h - run.storm.y - 1) / 14);
+  return clamp01(1 - (run.h - run.crumble.y - 1) / 14);
 }
 
 function adrenaline() {
   if (screen !== 'play' || run.mode === 'down') return 0;
   let a = 0;
   if (!run.practice && recordAtStart > 25) a = Math.max(0, 1 - Math.max(0, recordAtStart - run.h) / 40);
-  a = Math.max(a, stormNear());
+  a = Math.max(a, crumbleNear());
   return Math.max(a, Math.min(1, Math.max(0, (run.h - 430) / 170)));
 }
 
@@ -471,8 +471,8 @@ function frame(t) {
   const adren = adrenaline();
   renderer.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { record: recordAtStart, adren, shake: save.settings.shake, view: save.settings.view });
   sfx.wind(run.h / TOP, run.mode === 'event' && run.ev.type === 'gust');
-  const sn = stormNear();
-  sfx.storm(screen === 'play' ? Math.max(sn, run.mode === 'climb' || run.mode === 'event' ? 0.25 : 0) : 0);
+  const sn = crumbleNear();
+  sfx.strain(screen === 'play' ? sn : 0);
 
   if (screen === 'play' && adren > 0.15 && run.mode !== 'falling' && now > nextBeat) {
     sfx.heartbeat(0.4 + adren * 0.6);
@@ -491,10 +491,10 @@ function frame(t) {
     const rec = run.practice ? 0 : recordAtStart;
     $('barRec').style.display = rec > 0 ? '' : 'none';
     $('barRec').style.left = (rec / TOP * 100) + '%';
-    $('barStorm').style.width = (clamp01(run.storm.y / TOP) * 100) + '%';
-    const warn = sn > 0.35 ? `SANDSTORM ${Math.max(0, Math.round(run.h - run.storm.y - 1))} m BELOW` : '';
-    setText('stormWarn', warn);
-    $('stormWarn').classList.toggle('on', !!warn);
+    $('barCrumble').style.width = (clamp01(run.crumble.y / TOP) * 100) + '%';
+    const warn = sn > 0.35 ? `BARS FALLING ${Math.max(0, Math.round(run.h - run.crumble.y - 1))} m BELOW` : '';
+    setText('crumbleWarn', warn);
+    $('crumbleWarn').classList.toggle('on', !!warn);
     if (run.mode === 'event') $('pBar').style.width = Math.max(0, 100 - (now - run.ev.t0) / run.ev.window * 100) + '%';
     if (run.mode === 'event' && run.ev.type === 'gust') {
       // the ring closes in on the key and lands on the beat: press then

@@ -297,9 +297,10 @@ export function createRenderer(canvas, hooks = {}) {
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4; // lightning shows what's ahead
     // k = 0 and -1 are the two holds in your hands
-    for (let k = look; k >= -1; k--) {
+    for (let k = look; k >= -BELOW; k--) {
       const i = run.h + k;
-      if (i > TOP || i < 1) continue;
+      if (i > TOP || i < 1 || gone(run, i)) continue;
+      const [sx2, sy2, rot, heat] = strain(run, i, now);
       const y = sy(i + OFF), side = c.sides[i] === 'L' ? -1 : 1, hx = cx + side * HOLDX;
       const live = k > 0 || (run.ev && run.ev.i === i); // a held hold only shows its trouble while it happens
       const rusty = live && c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
@@ -307,10 +308,24 @@ export function createRenderer(canvas, hooks = {}) {
       const next = k === 1 && run.mode === 'climb';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      if (heat > 0) { x.translate(sx2 * RUNG, -sy2 * RUNG); x.translate(cx, y); x.rotate(rot); x.translate(-cx, -y); }
       stub(x, { cx: cx - side * HOLDX, cy: y, w: BARW, h: 16, side: -side, i, now });
       poleClamp(x, { px: cx - side * LAD, cy: y, h: 16 });
       grip(x, { cx: hx, cy: y, w: BARW, h: 16, side, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
       poleClamp(x, { px: cx + side * LAD, cy: y, h: 16 });
+      if (heat > 0.4) { // glowing where it is tearing off the pole
+        x.save(); x.globalAlpha = (heat - 0.4) * (0.6 + 0.4 * Math.sin(now / 30));
+        x.fillStyle = '#ff7a20'; x.shadowColor = '#ff5a00'; x.shadowBlur = 16;
+        for (const sd of [-1, 1]) { x.beginPath(); x.arc(cx + sd * LAD, y, 7, 0, 7); x.fill(); }
+        x.restore();
+      }
+      x.restore();
+    }
+    for (const d of debris) {
+      const p = loose(d), px = cx + p.X * RUNG, py = sy(p.Y);
+      x.save(); x.globalAlpha = clamp(2 - d.t * 1.2); x.translate(px, py); x.rotate(p.rot);
+      if (d.broken) stub(x, { cx: 0, cy: 0, w: BARW, h: 16, side: d.side, i: d.i, now });
+      else grip(x, { cx: 0, cy: 0, w: BARW, h: 16, side: d.side, kind: 'steel', now, i: d.i });
       x.restore();
     }
   }
@@ -558,50 +573,40 @@ export function createRenderer(canvas, hooks = {}) {
     drawSun(LW * 0.8, sunY, 90, k, 1 - k * 0.6, now);
   }
 
-  // the sandstorm rising up the mast behind you: a billowing wall of sand that swallows the bars
-  function sandstorm(run, now) {
-    if (!run.storm || wonAt !== null) return;
-    const top = sy(run.storm.y + OFF - 1.2);
-    if (top > LH * 2.5) return;
-    const L = -LW, R = 2 * LW, bottom = Math.max(top, LH) + LH * 3;
-    const wave = (px) => Math.sin(px / 90 + now / 400) * 14 + Math.sin(px / 37 - now / 230) * 8 + Math.sin(px / 170 + now / 900) * 22;
-    x.save();
-    // dust haze running ahead of the front
-    const hz = x.createLinearGradient(0, top - 320, 0, top);
-    hz.addColorStop(0, 'rgba(214,160,96,0)'); hz.addColorStop(1, 'rgba(214,160,96,.55)');
-    x.fillStyle = hz; x.fillRect(L, top - 320, R - L, 322);
-    const g = x.createLinearGradient(0, top - 40, 0, top + 260);
-    g.addColorStop(0, 'rgba(214,160,96,.55)'); g.addColorStop(0.25, 'rgba(198,138,78,.9)'); g.addColorStop(1, 'rgba(120,74,40,.99)');
-    x.fillStyle = g;
-    x.beginPath(); x.moveTo(L, bottom);
-    for (let px = L; px <= R; px += 20) x.lineTo(px, top + wave(px));
-    x.lineTo(R, bottom); x.closePath(); x.fill();
-    // billows rolling along the front
-    for (let i = 0; i < 34; i++) {
-      const px = L + ((i * 131.7 + now * 0.05 * ((i % 3) + 1)) % (R - L)), r = 40 + ((i * 37) % 60);
-      const py = top + wave(px) - r * 0.3 + Math.sin(now / 280 + i) * 14;
-      const pg = x.createRadialGradient(px, py, 0, px, py, r);
-      pg.addColorStop(0, i % 2 ? 'rgba(232,184,124,.75)' : 'rgba(186,124,66,.8)'); pg.addColorStop(1, 'rgba(210,150,90,0)');
-      x.fillStyle = pg; x.fillRect(px - r, py - r, r * 2, r * 2);
+  // ---------- the bars falling off below you ----------
+  // Every metre the crumble front passes, that metre's bar and stump snap off and tumble down.
+  let debris = [], lastFront = null, lastRun = null;
+  const BELOW = 12; // how far below your hands bars are still drawn
+  function crumbleTick(run, now, dt) {
+    if (!run.crumble) return;
+    const fr = Math.floor(run.crumble.y);
+    if (run !== lastRun || lastFront === null || fr < lastFront) { lastRun = run; lastFront = fr; debris = []; }
+    while (lastFront < fr) {
+      const i = ++lastFront;
+      if (i < 1 || i > TOP) continue;
+      const sd = run.course.sides[i] === 'L' ? -1 : 1, r = (k) => { const v = Math.sin(i * 12.9 + k * 78.2) * 43758.5; return v - Math.floor(v); };
+      debris.push({ i, side: sd, broken: false, t: 0, vx: sd * (0.6 + r(1) * 1.4), vr: sd * (5 + r(2) * 8) });
+      debris.push({ i, side: -sd, broken: true, t: 0, vx: -sd * (0.4 + r(3) * 1.2), vr: -sd * (4 + r(4) * 9) });
+      const k = clamp(1 - (run.h - i) / 16);
+      hooks.snap && hooks.snap(k);
+      burst(i + OFF, cx + sd * LAD, 5, '#ffb040', 3, 0.6);
+      burst(i + OFF, cx - sd * LAD, 4, '#ffb040', 3, 0.6);
     }
-    // sand whipped up out of the front
-    x.strokeStyle = 'rgba(245,210,150,.6)'; x.lineWidth = 2; x.lineCap = 'round';
-    for (let i = 0; i < 60; i++) {
-      const px = L + ((i * 97.7) % (R - L)), life = (now / 650 + i * 0.37) % 1;
-      const py = top + 30 - life * 190;
-      x.globalAlpha = 1 - life;
-      x.beginPath(); x.moveTo(px, py); x.lineTo(px + 16 + (i % 4) * 6, py - 8); x.stroke();
-    }
-    // bar pieces torn off and tumbling into it
-    x.globalAlpha = 1;
-    for (let i = 0; i < 4; i++) {
-      const life = (now / 900 + i * 0.25) % 1, px = cx + (i % 2 ? 1 : -1) * (HOLDX + 20 + i * 14);
-      const py = top - 50 + life * 140;
-      x.save(); x.translate(px, py); x.rotate(life * 9 + i); x.globalAlpha = 1 - life;
-      x.fillStyle = '#3a3d44'; x.fillRect(-14, -4, 28, 8); x.restore();
-    }
-    x.restore();
+    debris = debris.filter((d) => (d.t += dt) < 2);
+    if (debris.length > 40) debris.splice(0, debris.length - 40);
   }
+  // where a loose piece is now (metres, side-view units) and how far it has spun
+  const loose = (d) => ({ X: d.side * HOLDX / RUNG + d.vx * d.t, Y: d.i + OFF - 4.9 * d.t * d.t, rot: d.vr * d.t });
+  // bars close above the front shake, sag and glow; returns [dx, dy, rot, heat] in metres / radians
+  function strain(run, i, now) {
+    if (!run.crumble) return [0, 0, 0, 0];
+    const near = clamp(1 - (i - run.crumble.y) / 2.5);
+    if (near <= 0) return [0, 0, 0, 0];
+    const sd = run.course.sides[i] === 'L' ? -1 : 1;
+    return [Math.sin(now / 17 + i) * 0.035 * near, Math.cos(now / 13 + i * 3) * 0.03 * near - near * near * 0.12,
+      near * near * (sd * 0.18 + Math.sin(now / 40 + i) * 0.08), near];
+  }
+  const gone = (run, i) => run.crumble && i <= Math.floor(run.crumble.y);
 
   function bird(run, now) {
     const draw = (bx, by, dir, flap) => {
@@ -721,6 +726,7 @@ export function createRenderer(canvas, hooks = {}) {
     if (run.mode === 'falling' || run.mode === 'down' || prevMode === 'down') dh = target;
     else dh += (target - dh) * Math.min(1, dt * 24);
     prevMode = run.mode;
+    crumbleTick(run, now, dt);
     if (run.h !== lastH) { if (run.h > lastH) grabT = now; lastH = run.h; }
     if (run.mode === 'won') { if (wonAt === null) wonAt = now; } else wonAt = null;
     const T = wonAt === null ? 0 : (now - wonAt) / 1000;
@@ -754,7 +760,7 @@ export function createRenderer(canvas, hooks = {}) {
     if (first) {
       particles(dt, false);
       const gl = use3d ? (c) => g3.frameFP({ ...c, sky: f, now, flash }) : null;
-      fp.draw(run, now, st, { LW, LH, dt, storm: run.storm ? run.storm.y : -99, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
+      fp.draw(run, now, st, { LW, LH, dt, crumble: run.crumble ? run.crumble.y : -99, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
       x.restore();
       weather(run, now, dt, f);
       vignette(st.adren, now);
@@ -785,7 +791,6 @@ export function createRenderer(canvas, hooks = {}) {
       if (wonAt !== null) finale(now); else climber(run, now);
     }
     bird(run, now);
-    sandstorm(run, now);
     particles(dt);
     x.restore();
 
@@ -802,14 +807,19 @@ export function createRenderer(canvas, hooks = {}) {
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4;
-    for (let k = look; k >= -1; k--) { // k = 0 and -1: the holds in your hands
+    for (let k = look; k >= -BELOW; k--) { // k = 0 and -1: the holds in your hands
       const i = run.h + k;
-      if (i > TOP || i < 1) continue;
+      if (i > TOP || i < 1 || gone(run, i)) continue;
+      const [dx, dy, rot] = strain(run, i, now);
       const live = k > 0 || (run.ev && run.ev.i === i);
       const e = live && c.events[i] && !run.done.has(i) ? c.events[i].type : null;
       const X = (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, alpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      out.push({ i, X, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && run.mode === 'climb', alpha });
-      out.push({ i, X: -X, Y: i + OFF, kind: 'steel', broken: true, next: false, alpha }); // the other side: snapped off
+      out.push({ i, X: X + dx, Y: i + OFF + dy, rot, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && run.mode === 'climb', alpha });
+      out.push({ i, X: -X + dx, Y: i + OFF + dy, rot: -rot, kind: 'steel', broken: true, next: false, alpha }); // the other side: snapped off
+    }
+    for (const d of debris) {
+      const p = loose(d);
+      out.push({ i: d.i, X: p.X, Y: p.Y, rot: p.rot, kind: 'steel', broken: d.broken, loose: true, next: false, alpha: clamp(2 - d.t * 1.2) });
     }
     return out;
   }

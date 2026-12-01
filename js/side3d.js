@@ -518,5 +518,21 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     return [(pv.x + 1) / 2 * Wd, (1 - pv.y) / 2 * Hd];
   }
 
-  return { frame, frameFP, resize, project, legs, YT, ZC, DZ };
+  // helmet colour from the locker: the climber's plastic gear is coloured per vertex, so the orange
+  // vertices (the helmet) are recoloured; the rest of the gear keeps its colours
+  let gear = null, gearCol = '';
+  function setGear(c) {
+    if (!hero || c === gearCol) return;
+    if (!gear) {
+      hero.model.traverse((o) => { if (!gear && o.isMesh && [].concat(o.material).some((m) => m.name === 'Gear_Plastic') && o.geometry.attributes.color) gear = { mesh: o }; });
+      if (!gear) { gearCol = c; return; }
+      const col = gear.mesh.geometry.attributes.color, idx = [];
+      for (let i = 0; i < col.count; i++) { const r = col.getX(i), g = col.getY(i), b = col.getZ(i); if (r > 0.25 && r > g * 1.6 && r > b * 3) idx.push(i); }
+      gear.idx = idx;
+    }
+    const col = gear.mesh.geometry.attributes.color, t = new THREE.Color(c);
+    for (const i of gear.idx) col.setXYZ(i, t.r, t.g, t.b);
+    col.needsUpdate = true; gearCol = c;
+  }
+  return { setGear, frame, frameFP, resize, project, legs, YT, ZC, DZ };
 }

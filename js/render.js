@@ -1,8 +1,8 @@
 // Side view of the mast. Everything is drawn in "logical" pixels: the view is
 // at least 900 tall and 720 wide, and the canvas is scaled to fit any screen.
 import { grip, stub, poleClamp } from './grip.js';
-import { TOP, ZONES, zoneAt } from './course.js';
-import { fallHeight, fallProgress, hanging } from './game.js';
+import { TOP, ZONES, zoneAt, spanAt } from './course.js';
+import { fallHeight, fallProgress, hanging, swingOut } from './game.js';
 import { createFirstPerson } from './fp.js';
 import { createSide3D } from './side3d.js';
 import { createRig } from './rig.js';
@@ -54,6 +54,10 @@ export function createRenderer(canvas, hooks = {}) {
   let prevMode = 'climb';
   let lastH = 0, grabT = -1e9;  // climbing animation: when the last hold was grabbed
   let wonAt = null, zoom = 1;    // finishing cutscene
+  let lastNow = 0;
+  let helmetCol = '#ff8a1f', ghostCol = '#a8ecff';
+  let drops = [];                // debris you dodged, still falling past
+  let darkK = 0, mirK = 0;       // how dark / how mirrored it is right now (eased)
   const fp = createFirstPerson(x, { LAD: LAD / RUNG, HX: HOLDX / RUNG, W: HW / RUNG, HL: BARW / RUNG });
 
   let sizedW = 0, sizedH = 0;    // window size the canvases were last sized for
@@ -98,6 +102,12 @@ export function createRenderer(canvas, hooks = {}) {
     if (r === 'save' && run.lastEv && run.lastEv.type === 'bird') {
       flyby.push({ side: run.lastEv.side, t: 0, m: hm + 0.6 });
     }
+    if (r === 'save' && run.lastEv && run.lastEv.type === 'debris') {
+      run.lastEv.at = lastNow;
+      drops.push({ sd: run.lastEv.side === 'L' ? -1 : 1, t: lastNow, m: hm + 0.3 });
+      shake = Math.max(shake, 5);
+    }
+    if (r === 'save' && run.lastEv && run.lastEv.type === 'swing') { burst(hm, cx + (run.lastSide === 'L' ? -HOLDX : HOLDX), 12, '#ffd84a', 3, 1); shake = Math.max(shake, 5); }
     if (r === 'fall') { shake = Math.max(shake, run.safe ? 10 : 24); if (!run.safe) { jolt = 1; burst(hm, cx, 30, '#ffd27a', 7, 2.5); } }
     if (r === 'caught') { shake = Math.max(shake, 9); burst(hm, cx, 18, '#ffd27a', 5, 0.8); }
     if (r === 'down') { shake = 40; impact = 1; crackAt = performance.now(); crackSeed = Math.random() * 1000; burst(run.fall.to + 0.2, cx, 40, '#c9925e', 9, 1.5); }
@@ -291,6 +301,8 @@ export function createRenderer(canvas, hooks = {}) {
     x.fillText('RECORD ' + record + ' m', cx + HW + 60, y + 6);
   }
 
+  // a swinging bar turns round its pole: its centre moves from inside (in reach) to outside
+  function swingX(side, out) { const th = out * Math.PI; return side * LAD - side * (LAD - HOLDX) * Math.cos(th); }
   function holds(run, now) {
     if ((run.mode === 'falling' && !hanging(run, now)) || run.mode === 'down') return;
     const c = run.course;
@@ -300,13 +312,15 @@ export function createRenderer(canvas, hooks = {}) {
     for (let k = look; k >= -1; k--) {
       const i = run.h + k;
       if (i > TOP || i < 1) continue;
-      const y = sy(i + OFF), side = c.sides[i] === 'L' ? -1 : 1, hx = cx + side * HOLDX;
+      const y = sy(i + OFF), side = c.sides[i] === 'L' ? -1 : 1, so = swingOut(run, i, now);
+      const hx = cx + (so === null ? side * HOLDX : swingX(side, so));
       const live = k > 0 || (run.ev && run.ev.i === i); // a held hold only shows its trouble while it happens
       const rusty = live && c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
       const slick = live && c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
-      const next = k === 1 && run.mode === 'climb';
+      const next = k === 1 && (run.mode === 'climb' || so !== null);
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      if (so !== null) swingMarks(cx + side * LAD, y, side, so, now);
       stub(x, { cx: cx - side * HOLDX, cy: y, w: BARW, h: 16, side: -side, i, now });
       poleClamp(x, { px: cx - side * LAD, cy: y, h: 16 });
       grip(x, { cx: hx, cy: y, w: BARW, h: 16, side, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
@@ -359,6 +373,14 @@ export function createRenderer(canvas, hooks = {}) {
         x.fillStyle = '#ff5a3c'; x.beginPath(); x.arc(14, -14, 2, 0, 7); x.fill();
         x.strokeStyle = '#d9a04a'; x.lineWidth = 2; x.shadowBlur = 0;
         x.beginPath(); x.moveTo(-3, 10); x.lineTo(-3, 16); x.moveTo(4, 10); x.lineTo(4, 16); x.stroke();
+      } else if (e.type === 'debris') {
+        // a loose piece of the tower above, rocking on its side: it will come down there
+        debrisIcon(cx + sd * (HW - 20), y - 30, now, i, 1.3);
+      } else if (e.type === 'swing' && k + 1 > look) {
+        x.translate(cx + (c.sides[i + 1] === 'L' ? -1 : 1) * HOLDX, y - RUNG);
+        swingIcon(now);
+      } else if (e.type === 'swing') {
+        // the bar itself shows it: it swings in and out
       } else if (k > look) {
         // hold not visible yet: mark the height on the ladder
         x.translate(cx, y);
@@ -371,6 +393,84 @@ export function createRenderer(canvas, hooks = {}) {
         }
       }
       x.restore();
+    }
+  }
+
+  // a chunk of rusty plate with a bolt, rocking (also what falls)
+  function debrisIcon(px, py, now, i, sc = 1, rot = null) {
+    x.save(); x.translate(px, py); x.scale(sc, sc);
+    x.rotate(rot === null ? Math.sin(now / 160 + i) * 0.35 : rot);
+    x.shadowColor = '#ff8a3a'; x.shadowBlur = 14;
+    x.fillStyle = '#6b4a3a';
+    x.beginPath(); x.moveTo(-16, -10); x.lineTo(12, -14); x.lineTo(18, 6); x.lineTo(2, 14); x.lineTo(-14, 8); x.closePath(); x.fill();
+    x.shadowBlur = 0; x.fillStyle = '#a8705a'; x.fillRect(-10, -8, 18, 4);
+    x.fillStyle = '#d8d8d8'; x.beginPath(); x.arc(6, 4, 3, 0, 7); x.fill();
+    x.restore();
+    if (rot === null) { // warning mark
+      x.save(); x.fillStyle = '#ffc531'; x.font = '800 24px "Barlow Condensed", sans-serif'; x.textAlign = 'center';
+      x.fillText('!', px, py - 22 * sc); x.restore();
+    }
+  }
+  function swingIcon(now) {
+    x.strokeStyle = '#ffd84a'; x.lineWidth = 4; x.lineCap = 'round'; x.shadowColor = '#ffd84a'; x.shadowBlur = 10;
+    const a = Math.sin(now / 240) * 0.6;
+    x.beginPath(); x.arc(0, 0, 18, Math.PI + a - 0.7, Math.PI + a + 0.7); x.stroke();
+    x.beginPath(); x.arc(0, 0, 18, a - 0.7, a + 0.7); x.stroke();
+  }
+  // motion arcs round a swinging bar's pole, so it reads as swinging
+  function swingMarks(px, y, side, out, now) {
+    x.save();
+    x.strokeStyle = `rgba(255,216,74,${0.35 + 0.4 * (1 - out)})`; x.lineWidth = 3; x.setLineDash([6, 6]);
+    x.beginPath(); x.ellipse(px, y, LAD - HOLDX + BARW / 2, 10, 0, 0, Math.PI * 2); x.stroke();
+    x.restore();
+  }
+  // debris coming down at you during the encounter, and the ones you dodged falling past
+  function debris(run, now) {
+    if (run.mode === 'event' && run.ev.type === 'debris') {
+      const ev = run.ev, p = clamp((now - ev.t0) / ev.window), sd = ev.side === 'L' ? -1 : 1;
+      const hy = sy(dh + OFF), py = lerp(-60, hy - 40, p * p);
+      x.save(); x.globalAlpha = 0.35 + 0.4 * p; x.fillStyle = '#000';
+      x.beginPath(); x.ellipse(cx + sd * HOLDX, hy - 20, 30 * (0.4 + p), 8, 0, 0, 7); x.fill(); x.restore();
+      debrisIcon(cx + sd * HOLDX, py, now, ev.i, 1.8 + p, now / 90);
+      if (p < 0.6) {
+        x.fillStyle = `rgba(255,197,49,${0.6 + 0.4 * Math.sin(now / 50)})`; x.font = 'bold 70px system-ui, sans-serif'; x.textAlign = 'center';
+        x.fillText('▼', cx + sd * HOLDX, 70);
+      }
+    }
+    drops = drops.filter((d) => now - d.t < 900);
+    for (const d of drops) {
+      const t = (now - d.t) / 900;
+      debrisIcon(cx + d.sd * HOLDX + d.sd * t * 40, sy(d.m - t * t * 14), now, 0, 2.2, now / 80);
+    }
+  }
+  // lights out: only your headlamp; mirrored: purple pulsing edges
+  function spans(run, now, dt, first) {
+    const on = (kind) => {
+      if (run.mode === 'down' || wonAt !== null) return 0;
+      const h = run.mode === 'falling' ? fallHeight(run, now) : run.h + 1;
+      const sp = spanAt(run.course, Math.round(h));
+      return sp && sp.kind === kind ? 1 : 0;
+    };
+    darkK += (on('dark') - darkK) * Math.min(1, dt * 3);
+    mirK += (on('mirror') - mirK) * Math.min(1, dt * 5);
+    if (darkK > 0.01) {
+      const hx = first ? LW / 2 : cx, hy = first ? LH * 0.4 : sy(dh + OFF) - RUNG * 1.1;
+      const R = first ? LH * 0.42 : RUNG * 3.2;
+      const g = x.createRadialGradient(hx, hy, R * 0.25, hx, hy, R);
+      g.addColorStop(0, 'rgba(0,0,6,0)'); g.addColorStop(0.7, `rgba(0,0,6,${0.75 * darkK})`); g.addColorStop(1, `rgba(0,0,6,${0.96 * darkK})`);
+      x.fillStyle = g; x.fillRect(0, 0, LW, LH);
+      // the headlamp's warm cone
+      x.save(); x.globalCompositeOperation = 'lighter';
+      const c = x.createRadialGradient(hx, hy, 0, hx, hy, R * 0.8);
+      c.addColorStop(0, `rgba(255,230,170,${0.12 * darkK})`); c.addColorStop(1, 'rgba(255,230,170,0)');
+      x.fillStyle = c; x.fillRect(0, 0, LW, LH); x.restore();
+    }
+    if (mirK > 0.01) {
+      const pl = 0.5 + 0.5 * Math.sin(now / 160);
+      const R = Math.hypot(LW, LH) / 2;
+      const g = x.createRadialGradient(LW / 2, LH / 2, R * 0.35, LW / 2, LH / 2, R);
+      g.addColorStop(0, 'rgba(122,60,255,0)'); g.addColorStop(0.6, `rgba(140,70,255,${0.18 * mirK})`); g.addColorStop(1, `rgba(150,80,255,${(0.55 + 0.3 * pl) * mirK})`);
+      x.fillStyle = g; x.fillRect(0, 0, LW, LH);
     }
   }
 
@@ -410,6 +510,8 @@ export function createRenderer(canvas, hooks = {}) {
     if (ev && ev.type === 'gust') lean = (ev.side === 'L' ? 1 : -1) * (26 + Math.sin(now / 60) * 8) * (1 - ev.got / ev.count * 0.7);
     if (ev && ev.type === 'bird') lean = (ev.need === 'L' ? -1 : 1) * 6;
     if (ev && (ev.type === 'slip' || ev.type === 'rust')) jit = Math.sin(now / 25) * 4;
+    if (ev && ev.type === 'debris') lean = (ev.side === 'L' ? 1 : -1) * 4 + Math.sin(now / 40) * 2;
+    if (!g && run.lastEv && run.lastEv.type === 'debris' && run.mode === 'climb' && now - run.lastEv.at < 450) lean = (run.lastEv.side === 'L' ? 1 : -1) * 60 * Math.sin(Math.PI * (now - run.lastEv.at) / 450);
     if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : hanging(run, now) ? Math.sin((now - run.fall.t0) / 28) * 0.1 : (now - run.fall.t0 - run.fall.hang) / 230 * run.fall.look.spin * run.fall.look.dir + (run.fall.look.hit !== null && fallProgress(run, now) > run.fall.look.hit ? run.fall.look.dir * -1.3 : 0);
     const side = run.lastSide === 'L' ? -1 : 1;
 
@@ -483,7 +585,7 @@ export function createRenderer(canvas, hooks = {}) {
     for (const h of [hU, hD]) { x.beginPath(); x.arc(h[0], h[1], 7, 0, 7); x.fill(); }
     // head + helmet
     x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
-    x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
+    x.fillStyle = helmetCol; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
     pose3d(sh, hip, hl, hr, fA, fB, knee(fA), knee(fB), flail ? Z_FREE : Z_LADDER);
     x.restore();
     x = X0;
@@ -510,10 +612,10 @@ export function createRenderer(canvas, hooks = {}) {
     x = X0;
     // one flat colour, so it reads as a shadow of you and not a second climber
     gx.setTransform(1, 0, 0, 1, 0, 0);
-    gx.globalCompositeOperation = 'source-in'; gx.fillStyle = '#a8ecff'; gx.fillRect(0, 0, W, H);
+    gx.globalCompositeOperation = 'source-in'; gx.fillStyle = ghostCol; gx.fillRect(0, 0, W, H);
     gx.globalCompositeOperation = 'source-over';
     x.save(); x.setTransform(1, 0, 0, 1, 0, 0);
-    x.globalAlpha = 0.45 * g.alpha; x.shadowColor = '#7fdcff'; x.shadowBlur = 18 * dpr; x.drawImage(gcan, 0, 0);
+    x.globalAlpha = 0.45 * g.alpha; x.shadowColor = ghostCol; x.shadowBlur = 18 * dpr; x.drawImage(gcan, 0, 0);
     x.restore();
     // label
     x.save(); x.globalAlpha = 0.8 * g.alpha; x.fillStyle = '#c8f4ff'; x.font = '700 15px "Barlow Condensed", sans-serif'; x.textAlign = 'center';
@@ -569,7 +671,7 @@ export function createRenderer(canvas, hooks = {}) {
     x.fillStyle = '#e0a321';
     for (const h of [hl, hr]) { x.beginPath(); x.arc(h[0], h[1], 7, 0, 7); x.fill(); }
     x.fillStyle = '#14101a'; x.beginPath(); x.arc(0, sh - 18, 16, 0, 7); x.fill();
-    x.fillStyle = '#ff8a1f'; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
+    x.fillStyle = helmetCol; x.beginPath(); x.arc(0, sh - 21, 17, Math.PI, 0); x.fill(); x.fillRect(-19, sh - 22, 38, 4);
     pose3d(sh, hip, hl, hr, legs[0], legs[1], legs[0][2], legs[1][2], Z_FREE, { face: true }); // at the top he turns to us
     x.restore();
     x = X0;
@@ -726,6 +828,10 @@ export function createRenderer(canvas, hooks = {}) {
 
   // ---------- frame ----------
   function draw(run, now, dt, st) {
+    lastNow = now;
+    if (st.helmet) helmetCol = st.helmet;
+    if (st.ghostColor) ghostCol = st.ghostColor;
+    if (g3 && g3.setGear) g3.setGear(helmetCol);
     if (window.innerWidth !== sizedW || window.innerHeight !== sizedH) resize(); // catches a missed resize event
     const target = run.mode === 'falling' ? fallHeight(run, now) : run.mode === 'down' ? run.fall.to : run.h;
     if (run.mode === 'falling' || run.mode === 'down' || prevMode === 'down') dh = target;
@@ -764,8 +870,9 @@ export function createRenderer(canvas, hooks = {}) {
     if (first) {
       particles(dt, false);
       const gl = use3d ? (c) => g3.frameFP({ ...c, sky: f, now, flash }) : null;
-      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
+      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, drops, cxSide: cx, rung: RUNG, gl, back, px: s * dpr, ghostCol });
       x.restore();
+      spans(run, now, dt, true);
       weather(run, now, dt, f);
       vignette(st.adren, now);
       fallFx(run, now, dt);
@@ -797,8 +904,10 @@ export function createRenderer(canvas, hooks = {}) {
       if (wonAt !== null) finale(now); else climber(run, now);
     }
     bird(run, now);
+    debris(run, now);
     particles(dt);
     x.restore();
+    spans(run, now, dt, false);
 
     cloudsFront();
     if (wonAt === null || T < 1.2) weather(run, now, dt, f);
@@ -818,8 +927,9 @@ export function createRenderer(canvas, hooks = {}) {
       if (i > TOP || i < 1) continue;
       const live = k > 0 || (run.ev && run.ev.i === i);
       const e = live && c.events[i] && !run.done.has(i) ? c.events[i].type : null;
-      const X = (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, alpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      out.push({ i, X, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && run.mode === 'climb', alpha });
+      const sd = c.sides[i] === 'L' ? -1 : 1, so = swingOut(run, i, now);
+      const X = sd * HOLDX / RUNG, alpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
+      out.push({ i, X: so === null ? X : swingX(sd, so) / RUNG, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && (run.mode === 'climb' || so !== null), alpha, swing: so });
       out.push({ i, X: -X, Y: i + OFF, kind: 'steel', broken: true, next: false, alpha }); // the other side: snapped off
     }
     return out;
@@ -828,6 +938,13 @@ export function createRenderer(canvas, hooks = {}) {
   // pulsing ring around the hold you need next, so it still pops at a glance
   function holdRings(run, now, proj) {
     for (const h of holdList(run, now)) {
+      if (h.swing !== null && h.swing !== undefined && !h.broken) { // dashed arc round the pole: it swings
+        const sd = h.X < 0 ? -1 : 1, c = proj(sd * LAD / RUNG, h.Y, 0.3), e = proj(sd * (LAD - HOLDX + BARW / 2 + LAD) / RUNG, h.Y, 0.3);
+        if (c && e) {
+          x.save(); x.strokeStyle = `rgba(255,216,74,${(0.35 + 0.4 * (1 - h.swing)) * h.alpha})`; x.lineWidth = 3; x.setLineDash([6, 6]);
+          x.beginPath(); x.ellipse(c[0], c[1], Math.abs(e[0] - c[0]), 9, 0, 0, 7); x.stroke(); x.restore();
+        }
+      }
       if (!h.next) continue;
       const p = proj(h.X, h.Y, 0.32);
       if (!p) continue;

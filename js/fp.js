@@ -3,7 +3,7 @@
 // World units are metres: X across the ladder, Y up (hold i sits at i + OFF), Z away from you.
 import { stubLook } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
-import { hanging, fallProgress } from './game.js';
+import { hanging, fallProgress, swingOut } from './game.js';
 
 const OFF = 2;
 // Sizes come from the side view (in metres), squeezed across by K: the side view's climber is a
@@ -102,8 +102,18 @@ export function createFirstPerson(front, dims) {
   }
   const BH = dims.HL / 2 * K, BR = BH * 0.17, BZ = -0.2 * K; // bar half length, radius, depth in front of the pole
   // one whole bar on pole sd; returns where a glove closes round it
-  function bar(sd, y, kind, next, now, i) {
-    const out = sd * (HX + BH), inn = sd * (HX - BH);
+  function bar(sd, y, kind, next, now, i, swing = null) {
+    let out = sd * (HX + BH), inn = sd * (HX - BH);
+    if (swing !== null) { // a swinging bar turns round its pole: from in reach to pointing outward
+      const dx = sd * (LAD - HX) * (1 - Math.cos(swing * Math.PI)) * 1.0 + sd * BH * 2 * swing;
+      out += dx; inn += dx;
+      const pp = project(sd * LAD, y, 0);
+      if (pp) {
+        const r = Math.max(8, (LAD - HX + BH) * f / pp[2]);
+        x.save(); x.strokeStyle = `rgba(255,216,74,${0.35 + 0.4 * (1 - swing)})`; x.lineWidth = 3; x.setLineDash([6, 6]);
+        x.beginPath(); x.ellipse(pp[0], pp[1], r, r * 0.25, 0, 0, 7); x.stroke(); x.restore();
+      }
+    }
     mount(sd, y, out, BR, kind === 'rust');
     if (next) {
       const a = project(out, y, BZ), b = project(inn, y, BZ);
@@ -350,12 +360,13 @@ export function createFirstPerson(front, dims) {
       const y = i + OFF, side = c.sides[i] === 'L' ? -1 : 1, X = side * HX;
       const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
       const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
-      const next = k === 1 && run.mode === 'climb';
+      const so = swingOut(run, i, now);
+      const next = k === 1 && (run.mode === 'climb' || so !== null);
       const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
       broken(-side, y, now, i); // the other pole: its bar has broken
-      bar(side, y, kind, next, now, i);
+      bar(side, y, kind, next, now, i, so);
       x.restore();
     }
   }
@@ -392,6 +403,11 @@ export function createFirstPerson(front, dims) {
           x.translate(p[0], p[1] - Math.abs(Math.sin(now / 180 + i)) * 5 * u); x.scale(-sd * u, u);
           perched(now);
         }
+      } else if (e.type === 'debris') {
+        const p = project(sd * W * 0.8, y + 0.3, -0.05);
+        if (p) { const u = clamp(f / p[2] * 0.014, 0.3, 2.5); chunk(p[0], p[1], u, Math.sin(now / 160 + i) * 0.35, true); }
+      } else if (e.type === 'swing') {
+        // the bar itself shows it, swinging
       } else if (k > look) {
         const p = project(0, y, -0.02);
         if (p) {
@@ -407,6 +423,33 @@ export function createFirstPerson(front, dims) {
         }
       }
       x.restore();
+    }
+  }
+
+  // a chunk of loose plate with a bolt (warning on the tower, and what falls at you)
+  function chunk(px, py, u, rot, warn = false) {
+    x.save(); x.translate(px, py); x.scale(u, u); x.rotate(rot);
+    x.shadowColor = '#ff8a3a'; x.shadowBlur = 14; x.fillStyle = '#6b4a3a';
+    x.beginPath(); x.moveTo(-16, -10); x.lineTo(12, -14); x.lineTo(18, 6); x.lineTo(2, 14); x.lineTo(-14, 8); x.closePath(); x.fill();
+    x.shadowBlur = 0; x.fillStyle = '#a8705a'; x.fillRect(-10, -8, 18, 4);
+    x.fillStyle = '#d8d8d8'; x.beginPath(); x.arc(6, 4, 3, 0, 7); x.fill();
+    x.restore();
+    if (warn) { x.save(); x.fillStyle = '#ffc531'; x.font = '800 24px "Barlow Condensed", sans-serif'; x.textAlign = 'center'; x.fillText('!', px, py - 22 * u); x.restore(); }
+  }
+  function debris(run, now, drops) {
+    if (run.mode === 'event' && run.ev.type === 'debris') {
+      const ev = run.ev, t = clamp((now - ev.t0) / ev.window), sd = ev.side === 'L' ? -1 : 1;
+      // it drops straight down the pole on its side, toward your hand
+      const p = project(sd * HX, lerp(ey + 9, ey + 0.9, t * t), -0.12);
+      if (p) chunk(p[0], p[1], clamp(f / p[2] * 0.02, 0.4, 6), now / 90);
+      if (t < 0.6) {
+        x.fillStyle = `rgba(255,197,49,${0.6 + 0.4 * Math.sin(now / 50)})`; x.font = 'bold 70px system-ui, sans-serif'; x.textAlign = 'center';
+        x.fillText('▼', sd < 0 ? LW * 0.3 : LW * 0.7, 80);
+      }
+    }
+    for (const d of drops || []) {
+      const t = (now - d.t) / 900, p = project(d.sd * (HX + t * 0.5), ey + 0.9 - t * t * 10, -0.12 - t * 0.3);
+      if (p) chunk(p[0], p[1], clamp(f / p[2] * 0.02, 0.4, 6), now / 80);
     }
   }
 
@@ -577,6 +620,7 @@ export function createFirstPerson(front, dims) {
   }
 
   // the ghost of your best run: a see-through figure on the poles above you when it is ahead
+  let ghostCol = '#a8ecff';
   function ghostFP(g) {
     if (!g || g.alpha <= 0.01) return;
     const y = g.h + OFF;
@@ -589,7 +633,7 @@ export function createFirstPerson(front, dims) {
     const feet = [P(-LAD, y - 1.9), P(LAD, y - 1.75)];
     x.save();
     const fade = g.alpha * clamp((y - ey - 0.9) / 3.5, 0.15); // right above you it fades, so it never blocks the view
-    x.globalAlpha = 0.42 * fade; x.strokeStyle = x.fillStyle = '#a8ecff'; x.shadowColor = '#7fdcff'; x.shadowBlur = 16;
+    x.globalAlpha = 0.42 * fade; x.strokeStyle = x.fillStyle = ghostCol; x.shadowColor = ghostCol; x.shadowBlur = 16;
     x.lineCap = 'round'; x.lineJoin = 'round';
     const seg = (a, b, w) => { if (!a || !b) return; x.lineWidth = Math.max(2, w * s); x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); };
     seg(sh, hip, 0.12);
@@ -605,6 +649,7 @@ export function createFirstPerson(front, dims) {
   /** a.gl: draw the mast in 3D (the side view's model); a.back is then the 2D layer behind it */
   function draw(run, now, st, a) {
     setup(run, now, a, st);
+    if (a.ghostCol) ghostCol = a.ghostCol;
     const f01 = clamp(a.dh / TOP);
     if (a.gl) {
       x = a.back; ground(f01, a.dh, false); x = front;
@@ -620,6 +665,7 @@ export function createFirstPerson(front, dims) {
     warnings(run, now, a.flash);
     ghostFP(st.ghost);
     birds(run, now, a.flyby);
+    debris(run, now, a.drops);
     particles(a.parts, a.cxSide, a.rung);
     x.restore();
     hands(run, now, a.grabT);

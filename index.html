@@ -131,6 +131,8 @@
       .mid[data-pad="B"], .mid[data-pad="G"] { bottom: calc(max(30px, env(safe-area-inset-bottom)) + 108px); }
       .mid[data-pad="B"] { left: 44px; } .mid[data-pad="G"] { right: 44px; }
       #cine .cine-t { top: 12vh; }
+      #mirrorTag { bottom: auto; top: 40%; font-size: 18px; }
+      #combo span { font-size: 11px; } #combo.idle span { display: none; }
       #cine .cine-t b { font-size: 10vw; letter-spacing: 4px; white-space: nowrap; }
       #cine .cine-t small { font-size: 11px; letter-spacing: 4px; }
       .mid[data-pad="U"] { bottom: calc(max(30px, env(safe-area-inset-bottom)) + 80px); }
@@ -183,7 +185,7 @@
     .btn.main:active { transform: translateY(4px); box-shadow: 0 1px 0 #8f3104; }
     .btn:disabled { opacity: .35; cursor: default; }
     .row { display: flex; gap: 10px; } .row .btn { flex: 1; }
-    .statline { display: grid; grid-template-columns: repeat(5, auto); justify-content: space-between; gap: 10px; margin-top: 20px; padding-top: 14px; border-top: 2px solid var(--line); font-size: 13px; color: var(--dim); font-weight: 600; text-transform: uppercase; }
+    .statline { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 10px; margin-top: 20px; padding-top: 14px; border-top: 2px solid var(--line); font-size: 13px; color: var(--dim); font-weight: 600; text-transform: uppercase; }
     .statline b { display: block; font-family: var(--head); font-size: 26px; font-weight: 800; color: #f2f0eb; font-variant-numeric: tabular-nums; text-transform: none; }
     .big { font-family: var(--head); font-size: 76px; line-height: 1; font-weight: 800; color: #f2f0eb; margin: 6px 0; font-variant-numeric: tabular-nums; }
     .cause { color: var(--red); font-weight: 600; text-transform: uppercase; letter-spacing: .5px; }
@@ -216,10 +218,56 @@
       .sub { margin: 8px 0 14px; }
       .btn { padding: 10px 12px; margin: 8px 0; font-size: 21px; }
       .btn.main { font-size: 27px; }
-      .statline { grid-template-columns: repeat(5, auto); gap: 6px; margin-top: 14px; padding-top: 10px; font-size: 10px; }
+      .statline { grid-template-columns: repeat(3, auto); gap: 6px; margin-top: 14px; padding-top: 10px; font-size: 10px; }
       .statline b { font-size: 20px; }
     }
     .again { margin-top: 14px; font-size: 14px; color: var(--dim); }
+    @media (max-height: 820px) and (min-width: 621px) {
+      h1 { font-size: 84px; } .sub { margin: 6px 0 12px; }
+      .btn { padding: 9px 14px; margin: 7px 0; font-size: 20px; } .btn.main { font-size: 26px; }
+      .statline { margin-top: 12px; padding-top: 10px; } .statline b { font-size: 22px; }
+    }
+
+    /* ---------- points / combo ---------- */
+    #combo { position: absolute; left: 50%; transform: translateX(-50%); top: calc(max(22px, env(safe-area-inset-top)) + 34px); text-align: center; transition: opacity .3s; }
+    #combo b { display: block; font-size: 40px; font-weight: 800; line-height: 1; color: #fff; font-variant-numeric: tabular-nums; }
+    #combo span { display: block; font-size: 13px; letter-spacing: 1px; opacity: .85; margin-top: 2px; }
+    #combo .cb { display: block; width: 90px; height: 4px; margin: 4px auto 0; background: rgba(17,18,20,.6); }
+    #combo .cb u { display: block; height: 100%; width: 0; background: var(--gold); }
+    #combo.idle b { opacity: .5; font-size: 30px; } #combo.idle span { opacity: .5; }
+    #combo.hot b { color: var(--gold); text-shadow: 0 0 18px rgba(255,197,49,.7); }
+    #combo.pop b { animation: cpop .35s ease-out; }
+    #combo.broke b { animation: cbroke .5s; }
+    @keyframes cpop { 0% { transform: scale(1.8); color: var(--gold); } 100% { transform: scale(1); } }
+    @keyframes cbroke { 0% { color: var(--red); transform: translateX(-6px); } 25% { transform: translateX(6px); } 50% { transform: translateX(-3px); } 100% { transform: none; } }
+    #score b { color: var(--gold); }
+    #splitV { top: calc(16% + 84px); font-size: 26px; letter-spacing: 1px; }
+    #splitV i, .splits i { font-style: normal; } .up { color: var(--green); } .down { color: #ff8a7a; }
+    #spanBanner { top: 27%; font-size: clamp(30px, 5vh, 44px); line-height: 1; }
+    #spanBanner small { display: block; font-size: 17px; letter-spacing: 3px; margin-top: 4px; opacity: .9; }
+    #spanBanner.mirror { color: #d6a8ff; text-shadow: 0 0 20px #9b5cff; } #spanBanner.dark { color: #ffe9a8; text-shadow: 0 0 20px #000; }
+    #unlockBanner { top: 70%; font-size: 26px; color: var(--gold); }
+    #unlockBanner i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; margin-right: 8px; vertical-align: -2px; border: 2px solid #fff; }
+    #unlockBanner small { display: block; font-size: 13px; color: #fff; opacity: .7; letter-spacing: 2px; }
+    #mirrorTag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22%; font-size: 22px; letter-spacing: 2px; color: #fff; background: #7a3cff; padding: 4px 14px 2px; animation: mtag .6s steps(1) infinite; }
+    @keyframes mtag { 50% { background: #3a1680; } }
+    #pads.mirror .pad .ring { border-color: #b98cff; background: rgba(122,60,255,.45); }
+    #pads.mirror .pad .ring svg { transform: scaleX(-1); }
+    .scoreline { margin-top: 8px; font-weight: 600; color: var(--dim); } .scoreline b { color: var(--gold); font-family: var(--head); font-size: 24px; } .scoreline .new { color: var(--gold); }
+    .splits { margin-top: 10px; font-size: 14px; font-weight: 600; }
+    .splits div { display: grid; grid-template-columns: 1fr auto 60px; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+    .splits span { color: var(--dim); } .splits i { text-align: right; }
+    .btn.daily { border-color: var(--gold); }
+    .btn.daily .note { color: var(--gold); }
+    /* ---------- locker ---------- */
+    .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin: 8px 0 16px; }
+    .swatch { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px; border: 2px solid var(--line); border-radius: 4px; text-align: center; }
+    .swatch i { width: 34px; height: 34px; border-radius: 50%; border: 2px solid rgba(255,255,255,.5); }
+    .swatch span { font-family: var(--head); font-weight: 800; font-size: 17px; }
+    .swatch small { font-size: 11px; color: var(--dim); line-height: 1.2; min-height: 13px; }
+    .swatch.on { border-color: var(--orange); } .swatch.on small { color: var(--orange); }
+    .swatch.locked { opacity: .45; cursor: default; } .swatch.locked i { filter: grayscale(1) brightness(.5); }
+    h3 { font-family: var(--head); font-weight: 800; font-size: 20px; letter-spacing: 1px; margin: 8px 0 0; }
   </style>
 </head>
 <body>
@@ -239,6 +287,7 @@
       <div class="rec" id="recV"></div><div class="ghost" id="ghostV"></div><div class="zone" id="zoneV"></div></div>
     <div id="stats">
       <div><small id="attL">ATTEMPT</small><b id="attV">1</b></div>
+      <div id="score"><small>SCORE</small><b id="scoreV">0</b></div>
       <div id="hps"><small>HOLDS / SEC</small><b id="hpsV">0</b></div>
       <div><small>TIME</small><b id="timeV">0.0</b></div>
       <button id="viewBtn" aria-label="Switch camera" title="Switch camera (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
@@ -249,6 +298,11 @@
     <div id="recBanner" class="banner">NEW RECORD</div>
     <div id="zoneBanner" class="banner"><small id="zoneNum"></small><span id="zoneName"></span></div>
     <div id="hint" class="hidden"></div>
+    <div id="combo" class="idle"><b id="comboX">×1</b><span id="comboN"></span><i class="cb"><u id="comboBar"></u></i></div>
+    <div id="splitV" class="banner"></div>
+    <div id="spanBanner" class="banner"></div>
+    <div id="unlockBanner" class="banner"></div>
+    <div id="mirrorTag" class="hidden">⇄ ARROWS SWAPPED</div>
   </div>
 
   <div id="cine" class="hidden">
@@ -261,11 +315,13 @@
     <div class="card">
       <h1>MAST</h1>
       <p class="sub">600 metres of radio tower. Left, right, don't let go.</p>
+      <p class="sub hidden" id="mNote" style="color:var(--gold);margin-top:-12px">New tower layout: new obstacles, so your records on it start over.</p>
       <button class="btn main" data-go="climb">CLIMB</button>
       <div class="row"><button class="btn" data-go="safe">SAFE MODE<small class="note">A mistake costs 5 m</small></button><button class="btn" data-go="random">RANDOM<small class="note">New tower every try</small></button></div>
-      <div class="row"><button class="btn" data-go="practice">PRACTICE</button><button class="btn" data-go="howto">HOW TO</button></div>
-      <div class="row"><button class="btn" id="mView">SIDE VIEW</button><button class="btn" data-go="settings">SETTINGS</button></div>
-      <div class="statline"><div>RECORD<b id="mRec">0 m</b></div><div>SAFE<b id="mSafe">0 m</b></div><div>RANDOM<b id="mRandom">0 m</b></div><div>BEST TIME<b id="mTime">—</b></div><div>ATTEMPTS<b id="mAtt">0</b></div></div>
+      <button class="btn daily" data-go="daily">DAILY TOWER<small class="note" id="mDaily">Same tower for everyone today</small></button>
+      <div class="row"><button class="btn" data-go="practice">PRACTICE</button><button class="btn" data-go="locker">LOCKER</button></div>
+      <div class="row"><button class="btn" id="mView">SIDE VIEW</button><button class="btn" data-go="howto">HOW TO</button><button class="btn" data-go="settings">SETTINGS</button></div>
+      <div class="statline"><div>RECORD<b id="mRec">0 m</b></div><div>SAFE<b id="mSafe">0 m</b></div><div>RANDOM<b id="mRandom">0 m</b></div><div>BEST TIME<b id="mTime">—</b></div><div>BEST SCORE<b id="mScore">0</b></div><div>ATTEMPTS<b id="mAtt">0</b></div></div>
     </div>
   </section>
 
@@ -276,6 +332,10 @@
         <li>The next hold glows <b style="color:var(--green)">green</b>. Press <kbd>←</kbd> or <kbd>→</kbd> for its side (or tap the left or right half of the screen). There is no ladder, just <b>two separate poles</b> with bars pointing inward. Each metre, one pole's bar is <b>broken</b> (a short <b>dark</b> stump with a <b style="color:#ffa040">glowing torn end</b>): take the one that's still whole.</li>
         <li><b>No speed limit.</b> The faster you press, the faster you climb.</li>
         <li><b>Race your best.</b> A see-through ghost replays your best run in that mode, hold for hold. Beat it and your new run becomes the ghost.</li>
+        <li><b>Points:</b> every hold scores 10 × your multiplier. Climb fast (under about 0.4 s per hold) and your <b>combo</b> grows; every 10 adds ×1, up to ×10. Pause too long or make a mistake and it's gone. Encounters you get through score a bonus, and reaching the top gives more the faster you were.</li>
+        <li><b>Splits:</b> at every new section you see your time and how far ahead (green) or behind (red) your best run you are.</li>
+        <li><b>Daily tower:</b> a new tower every day, the same for everyone. Beat your friends: share your result.</li>
+        <li><b>Locker:</b> unlock helmet and ghost colours by reaching heights, scoring, combos and more.</li>
         <li><b>Wrong side = you fall. All the way down.</b></li>
         <li><b>Safe mode:</b> a mistake only drops you 5 m and you keep climbing. It has its own record.</li>
         <li><b>Random:</b> a brand-new tower every attempt, so you can't learn it. It has its own record.</li>
@@ -285,10 +345,14 @@
             <li><b>RUNG BREAKS!</b> — press <kbd>↓</kbd> to grab the one below. Rusty holds are brown.</li>
             <li><b>GUST!</b> — press <kbd>Q</kbd> / <b>BRACE</b> <i>on the beat</i>: each time the ring closes on the key (you hear a tick). Too early, too late or mashing = blown off.</li>
             <li><b>BIRD!</b> — press <kbd>E</kbd> / <b>DUCK</b> to duck under it.</li>
+            <li><b>SWINGING BAR!</b> — the next bar swings out and back. Press its side <i>as it swings in</i> (when the ring closes). Too early or too late = you fall.</li>
+            <li><b>DEBRIS!</b> — something falls from above on one side: press the <i>other</i> arrow to swing away from it.</li>
           </ul>
         </li>
         <li><b>Every encounter shows up before you reach it:</b> blue dripping holds slip, brown holds break, wind swirls on the side mean a gust is coming from there, a bird sitting on the tower will fly at you from its side.</li>
-        <li>The tower is the same every time (except in Random). Learn it.</li>
+        <li><b>Lights out:</b> in some stretches only your headlamp shines, so you only see the next couple of bars.</li>
+        <li><b>Mirrored:</b> in some stretches <kbd>←</kbd> and <kbd>→</kbd> swap: the bar on the left needs <kbd>→</kbd>. You get a warning first, and the screen and buttons turn purple while it lasts.</li>
+        <li>The tower is the same every time (except in Random and the Daily tower). Learn it.</li>
         <li id="howKeys">Keyboard: <kbd>A</kbd>/<kbd>D</kbd> work too, <kbd>W</kbd>/<kbd>Space</kbd> = ↑, <kbd>S</kbd> = ↓, <kbd>R</kbd> restart, <kbd>Esc</kbd> pause.</li>
         <li><b>Camera:</b> press <kbd>V</kbd> or tap the camera button to switch between side view and first person (your hands on the ladder, looking up).</li>
       </ul>
@@ -310,6 +374,7 @@
       <h2>SETTINGS</h2>
       <label class="set">Volume <input id="sVol" type="range" min="0" max="1" step="0.05"></label>
       <label class="set">Screen shake <input id="sShake" type="checkbox"></label>
+      <label class="set">Ghost of your best run <input id="sGhost" type="checkbox"></label>
       <label class="set">Camera <select id="sView"><option value="side">Side view</option><option value="fp">First person</option></select></label>
       <label class="set">Touch buttons <select id="sTouch"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></label>
       <button class="btn" id="sKeys">KEYBOARD CONTROLS</button>
@@ -338,6 +403,16 @@
     </div>
   </section>
 
+  <section id="locker" class="screen hidden">
+    <div class="card">
+      <h2>LOCKER</h2>
+      <p class="sub">Earn new colours by climbing. Tap one to wear it.</p>
+      <h3>HELMET</h3><div class="swatches" id="lkHelmets"></div>
+      <h3>GHOST</h3><div class="swatches" id="lkGhosts"></div>
+      <button class="btn main" data-go="menu">DONE</button>
+    </div>
+  </section>
+
   <section id="pause" class="screen hidden">
     <div class="card">
       <h2>PAUSED</h2>
@@ -355,7 +430,8 @@
       <div class="track" style="margin:12px 4px 6px"><i id="dFill"></i><em id="dRecMark"></em></div>
       <div id="dPct" style="font-size:13px;color:var(--dim);margin-bottom:8px"></div>
       <div id="dRec" style="font-weight:600"></div>
-      <div class="row" style="margin-top:14px"><button class="btn main" data-go="restart">CLIMB AGAIN</button><button class="btn" data-go="menu" style="flex:.5">MENU</button></div>
+      <div class="scoreline" id="dScore"></div>
+      <div class="row" style="margin-top:14px"><button class="btn main" data-go="restart">CLIMB AGAIN</button><button class="btn hidden" id="dShare" style="flex:.5">SHARE</button><button class="btn" data-go="menu" style="flex:.5">MENU</button></div>
       <div class="again" id="deadKeys">or press ← / →</div>
     </div>
   </section>
@@ -366,7 +442,9 @@
       <p class="sub">600 m. The whole tower.</p>
       <div class="big" id="wTime">0.0 s</div>
       <div id="wInfo" style="font-weight:600"></div>
-      <div class="row" style="margin-top:14px"><button class="btn main" data-go="restart">CLIMB AGAIN</button><button class="btn" data-go="menu">MENU</button></div>
+      <div class="scoreline" id="wScore"></div>
+      <div class="splits" id="wSplits"></div>
+      <div class="row" style="margin-top:14px"><button class="btn main" data-go="restart">CLIMB AGAIN</button><button class="btn hidden" id="wShare">SHARE</button><button class="btn" data-go="menu">MENU</button></div>
     </div>
   </section>
 

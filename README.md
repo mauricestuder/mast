@@ -11,6 +11,13 @@ installed as an app (Share → Add to Home Screen on iPhone). It works offline o
 - Things go wrong even when you do everything right: **SLIP** → ↑, a **rusty rung breaks** → ↓,
   a **bird** → DUCK (E), a **gust** → BRACE (Q) on the beat, each time the ring closes in (mashing gets
   you blown off). Every encounter is signalled ahead.
+  A **swinging bar** → press its side as it swings in; **debris** from above → press the arrow away from it.
+- Some stretches go **dark** (only your headlamp) or **mirrored** (← and → swap; the screen and buttons turn purple).
+- **Points:** 10 × your multiplier per hold. Climbing fast builds a combo (every 10 adds ×1, up to ×10); a pause
+  or a mistake ends it. Encounters and reaching the top give bonuses.
+- **Splits** at every section: your time and how far ahead or behind your best run you are.
+- **Daily tower:** a new tower every day, the same for everyone, with a Share button for your result.
+- **Locker:** helmet and ghost colours to unlock. The ghost of your best run can be turned off in Settings.
 - The tower is the same every attempt, so it can be learned. Five sections:
   The Base, Rust Belt, Crosswind, Vultures, The Storm.
 - **Practice** any section you've reached, play **safe mode** (a mistake only costs 5 m), or **random** (a new tower every attempt). Both have their own record.

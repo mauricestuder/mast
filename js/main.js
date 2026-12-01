@@ -1,5 +1,6 @@
-import { buildCourse, randomCourse, TOP, ZONES, zoneAt } from './course.js';
-import { newRun, press, update, speed, beatAt } from './game.js';
+import { buildCourse, randomCourse, dailyCourse, TOP, ZONES, zoneAt, spanAt } from './course.js';
+import { HELMETS, GHOSTS, isOpen, checkUnlocks, helmetColor, ghostColor } from './unlocks.js';
+import { newRun, press, update, speed, beatAt, multOf, comboLeft } from './game.js';
 import { createRenderer } from './render.js';
 import { initInput, setBindings, captureNext, cancelCapture, keyLabel, DEFAULT_KEYS, ACTIONS } from './input.js';
 import * as sfx from './audio.js';
@@ -24,7 +25,7 @@ const clock = () => performance.now() - pausedTotal;
 const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder(), clank: () => screen === 'play' && sfx.clank() });
 
 // ---------------------------------------------------------------- screens
-const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win'];
+const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win', 'locker'];
 function show(name) {
   screen = name;
   for (const s of SCREENS) $(s).classList.toggle('hidden', s !== name);
@@ -34,6 +35,7 @@ function show(name) {
   if (name === 'menu') fillMenu();
   if (name === 'practice') fillPractice();
   if (name === 'settings') fillSettings();
+  if (name === 'locker') fillLocker();
   if (name !== 'keys') cancelCapture();
 }
 
@@ -177,6 +179,13 @@ function fillKeyHints() {
 fillKeyHints();
 
 const fmtTime = (ms) => (ms / 1000).toFixed(1) + ' s';
+const fmtNum = (n) => Math.round(n).toLocaleString('en-US');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+/** A new day: today's daily tower starts with a clean slate. */
+function refreshDaily() {
+  const t = today();
+  if (save.daily.date !== t) { save.daily = { date: t, best: 0, bestTime: 0, score: 0, tries: 0 }; delete save.ghosts.daily; }
+}
 
 function fillMenu() {
   $('mRec').textContent = save.best + ' m';
@@ -184,6 +193,10 @@ function fillMenu() {
   $('mRandom').textContent = save.randomBest + ' m';
   $('mTime').textContent = save.bestTime ? fmtTime(save.bestTime) : '—';
   $('mAtt').textContent = save.attempts;
+  $('mScore').textContent = fmtNum(save.bestScore);
+  refreshDaily();
+  $('mDaily').textContent = save.daily.tries ? `Today: ${save.daily.best} m · ${fmtNum(save.daily.score)} pts` : 'Same tower for everyone today';
+  $('mNote').classList.toggle('hidden', !save.towerReset);
   run = newRun(course); // idle climber at the bottom behind the menu
 }
 
@@ -206,6 +219,7 @@ function fillSettings() {
   $('sShake').checked = save.settings.shake;
   $('sTouch').value = save.settings.touch;
   $('sView').value = save.settings.view;
+  $('sGhost').checked = save.settings.ghost;
 }
 function setView(v) {
   save.settings.view = v === 'fp' ? 'fp' : 'side';
@@ -220,6 +234,7 @@ $('mView').onclick = () => { sfx.unlock(); toggleView(); };
 $('viewBtn').addEventListener('click', (e) => { e.currentTarget.blur(); toggleView(); });
 $('sVol').oninput = (e) => { save.settings.volume = +e.target.value; sfx.setVolume(save.settings.volume); storage.store(save); };
 $('sShake').onchange = (e) => { save.settings.shake = e.target.checked; storage.store(save); };
+$('sGhost').onchange = (e) => { save.settings.ghost = e.target.checked; storage.store(save); };
 $('sTouch').onchange = (e) => { save.settings.touch = e.target.value; storage.store(save); updatePads(); };
 $('sReset').onclick = () => {
   if (!confirm('Reset your record, best time and all stats?')) return;
@@ -231,7 +246,7 @@ $('sReset').onclick = () => {
 document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
   sfx.unlock();
   const go = b.dataset.go;
-  if (go === 'climb' || go === 'safe' || go === 'random') start(0, go);
+  if (go === 'climb' || go === 'safe' || go === 'random' || go === 'daily') start(0, go);
   else if (go === 'restart') again();
   else if (go === 'menu') { finishRun(); unpause(); show('menu'); }
   else show(go);
@@ -243,27 +258,36 @@ $('dead').addEventListener('pointerdown', (e) => { if (e.target === $('dead') &&
 // ---------------------------------------------------------------- run flow
 // kind: 'climb' (one mistake = back to 0), 'safe' (a mistake costs 5 holds), 'practice' (back to section start),
 // 'random' (like climb, but a new random tower every attempt; its own record)
-const kindOf = (r) => (r.random ? 'random' : r.safe ? 'safe' : r.practice ? 'practice' : 'climb');
-const bestOf = (r) => (r.random ? save.randomBest : r.safe ? save.safeBest : save.best);
+const kindOf = (r) => (r.daily ? 'daily' : r.random ? 'random' : r.safe ? 'safe' : r.practice ? 'practice' : 'climb');
+const bestOf = (r) => (r.daily ? save.daily.best : r.random ? save.randomBest : r.safe ? save.safeBest : save.best);
+const bestScoreOf = (r) => (r.daily ? save.daily.score : r.practice ? 0 : save.scores[kindOf(r)] || 0);
+const ghostFor = (kind) => { const g = save.ghosts[kind]; return g && (kind !== 'daily' || g.date === today()) ? g : null; };
 const again = () => start(run.start, kindOf(run));
 
 function start(from, kind) {
   endCine(false);
   finishRun();
-  const practice = kind === 'practice', safe = kind === 'safe', random = kind === 'random';
-  run = newRun(random ? randomCourse() : course, from, practice, safe);
-  run.random = random;
+  const practice = kind === 'practice', safe = kind === 'safe', random = kind === 'random', daily = kind === 'daily';
+  if (daily) refreshDaily();
+  run = newRun(random ? randomCourse() : daily ? dailyCourse(save.daily.date) : course, from, practice, safe);
+  run.random = random; run.daily = daily;
   run.trace = [[0, from]];
-  ghostRun = practice ? null : save.ghosts[kind] || null;
+  run.splits = []; run.warned = new Set();
+  splitRef = practice ? null : ghostFor(kind);
+  ghostRun = save.settings.ghost ? splitRef : null;
   recordAtStart = practice ? 0 : bestOf(run);
+  scoreAtStart = bestScoreOf(run);
+  save.towerReset = false;
   if (kind === 'climb') save.attempts++;
   if (random) save.randomTries++;
+  if (daily) { if (!save.daily.tries) save.dailyDays++; save.daily.tries++; }
   storage.store(save);
   lastZone = zoneAt(from);
   $('prompt').classList.add('hidden');
-  $('attL').textContent = safe ? 'SLIPS' : random ? 'TOWER' : 'ATTEMPT';
-  $('attV').textContent = practice ? 'PRACTICE' : safe ? '0' : random ? '#' + save.randomTries : save.attempts;
+  $('attL').textContent = safe ? 'SLIPS' : random ? 'TOWER' : daily ? 'TRY' : 'ATTEMPT';
+  $('attV').textContent = practice ? 'PRACTICE' : safe ? '0' : random ? '#' + save.randomTries : daily ? save.daily.tries : save.attempts;
   $('recV').textContent = practice ? 'PRACTICE'
+    : daily ? 'DAILY TOWER' + (save.daily.best ? ' · ▲ ' + save.daily.best + ' m' : '')
     : safe ? 'SAFE MODE' + (save.safeBest ? ' · ▲ ' + save.safeBest + ' m' : '')
     : random ? 'RANDOM TOWER' + (save.randomBest ? ' · ▲ ' + save.randomBest + ' m' : '')
     : (save.best ? '▲ RECORD ' + save.best + ' m' : '');
@@ -277,18 +301,26 @@ function finishRun() {
   if (run.saved) return;
   run.saved = true;
   save.reached = Math.max(save.reached, run.maxH);
-  if (run.random) save.randomBest = Math.max(save.randomBest, Math.min(TOP, run.maxH));
+  if (run.daily) {
+    save.daily.best = Math.max(save.daily.best, Math.min(TOP, run.maxH));
+    save.daily.score = Math.max(save.daily.score, run.score);
+  } else if (run.random) save.randomBest = Math.max(save.randomBest, Math.min(TOP, run.maxH));
   else if (run.safe) save.safeBest = Math.max(save.safeBest, Math.min(TOP, run.maxH));
   else if (!run.practice) save.best = Math.max(save.best, Math.min(TOP, run.maxH));
+  if (!run.practice && !run.daily) save.scores[kindOf(run)] = Math.max(save.scores[kindOf(run)] || 0, run.score);
+  if (!run.practice) save.bestScore = Math.max(save.bestScore, run.score);
+  save.bestCombo = Math.max(save.bestCombo, run.bestCombo);
   // the ghost: keep this run if it beats the one stored (a win beats any height; faster wins beat slower)
   if (!run.practice && run.t0 !== null && run.trace) {
-    const kind = kindOf(run), won = run.mode === 'won', g = save.ghosts[kind];
+    const kind = kindOf(run), won = run.mode === 'won', g = ghostFor(kind);
     const score = (w, h, t) => (w ? 1e7 - t : h);
     if (!g || score(won, run.maxH, run.time) > score(g.won, g.maxH, g.time)) {
       const end = won ? run.time : run.fall ? run.fall.t0 - run.t0 : performance.now() - run.t0;
-      save.ghosts[kind] = { trace: run.trace, won, maxH: run.maxH, time: won ? run.time : 0, end: Math.round(end) };
+      save.ghosts[kind] = { trace: run.trace, won, maxH: run.maxH, time: won ? run.time : 0, end: Math.round(end), date: kind === 'daily' ? save.daily.date : undefined };
+      if (g) save.ghostBeaten++;
     }
   }
+  unlocks();
   storage.store(save);
 }
 
@@ -320,10 +352,13 @@ const EV_TEXT = {
   rust: ['RUNG BREAKS!', 'GRAB THE ONE BELOW'],
   gust: ['GUST!', 'BRACE ON THE BEAT'],
   bird: ['BIRD!', 'DUCK'],
+  swing: ['SWINGING BAR!', 'GRAB IT AS IT SWINGS IN'],
+  debris: ['DEBRIS!', 'SWING AWAY FROM IT'],
 };
 const ARROW = { L: '←', R: '→', U: '↑', D: '↓', B: 'DUCK', G: 'BRACE' };
 const CAUSE = {
   wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD',
+  swing: 'MISSED THE SWINGING BAR', debris: 'HIT BY DEBRIS',
 };
 
 let ticked = 0; // beats of the current gust already ticked
@@ -346,14 +381,18 @@ function handle(r, now) {
       banner('recBanner', 1800);
     }
     const z = zoneAt(run.h);
-    if (z !== lastZone && run.h === ZONES[z].from + 1) { lastZone = z; sfx.zone(); banner('zoneBanner', 2200, ZONES[z], z); }
+    if (z !== lastZone && run.h === ZONES[z].from + 1) { lastZone = z; sfx.zone(); banner('zoneBanner', 2200, ZONES[z], z); split(ZONES[z].from, ZONES[z].name, now); }
+    spanNotice();
+    if (!run.practice) unlocks();
   }
+  if (r === 'win') split(TOP, 'The top', run.t0 + run.time);
+  if (r === 'save' && run.lastEv && run.lastEv.type === 'swing') sfx.grab(lvl);
   if (r === 'event') {
     const ev = run.ev, [t, s] = EV_TEXT[ev.type];
     sfx.alarm(ev.type);
     $('pT').textContent = t; $('pS').textContent = s; $('pK').textContent = coarse() ? ARROW[ev.need] : keyFor(ev.need);
     $('pK').parentElement.classList.toggle('word', $('pK').textContent.length > 2);
-    $('prompt').classList.toggle('beat', ev.type === 'gust');
+    $('prompt').classList.toggle('beat', ev.type === 'gust' || ev.type === 'swing');
     ticked = 0;
     $('pN').textContent = ev.count > 1 ? '×' + ev.count : '';
     $('pN').classList.toggle('hidden', ev.count <= 1);
@@ -375,6 +414,7 @@ function handle(r, now) {
   if (r === 'save') sfx.save();
   if (r === 'fall') {
     save.falls++;
+    combo.className = 'broke';
     if (run.safe) sfx.slide();
     else { sfx.fall(); finishRun(); }
   }
@@ -394,7 +434,9 @@ function handle(r, now) {
     $('dRecMark').style.left = (recordAtStart / TOP * 100) + '%';
     $('dPct').textContent = Math.floor(h / TOP * 100) + '% OF THE TOWER';
     $('dRec').textContent = run.practice ? 'PRACTICE: ' + ZONES[zoneAt(run.start)].name.toUpperCase()
-      : h > recordAtStart ? 'NEW RECORD!' : `${run.random ? 'RANDOM ' : ''}RECORD ${bestOf(run)} m · ${Math.max(0, bestOf(run) - h)} m SHORT`;
+      : h > recordAtStart ? 'NEW RECORD!' : `${run.daily ? 'TODAY\'S ' : run.random ? 'RANDOM ' : ''}RECORD ${bestOf(run)} m · ${Math.max(0, bestOf(run) - h)} m SHORT`;
+    $('dScore').innerHTML = scoreLine();
+    $('dShare').classList.toggle('hidden', !run.daily);
     show('dead');
   }
   if (r === 'win') {
@@ -405,24 +447,103 @@ function handle(r, now) {
     } else if (run.safe) {
       save.safeWins++;
       if (!save.safeBestTime || run.time < save.safeBestTime) { save.safeBestTime = run.time; run.newBestTime = true; }
+    } else if (run.daily) {
+      save.dailyWins++;
+      if (!save.daily.bestTime || run.time < save.daily.bestTime) { save.daily.bestTime = run.time; run.newBestTime = true; }
     } else if (!run.practice) {
       save.wins++;
       if (!save.bestTime || run.time < save.bestTime) { save.bestTime = run.time; run.newBestTime = true; }
     }
     finishRun();
     $('wTime').textContent = fmtTime(run.time);
+    $('wScore').innerHTML = scoreLine();
+    $('wSplits').innerHTML = run.splits.map((p) => `<div><span>${p.name.toUpperCase()}</span><b>${fmtTime(p.t)}</b>${p.d === null ? '<i></i>' : `<i class="${p.d <= 0 ? 'up' : 'down'}">${p.d <= 0 ? '−' : '+'}${(Math.abs(p.d) / 1000).toFixed(1)}</i>`}</div>`).join('');
+    $('wShare').classList.toggle('hidden', !run.daily);
     $('wInfo').textContent = run.practice ? 'PRACTICE RUN'
+      : run.daily ? 'DAILY TOWER' + (run.newBestTime ? ' · NEW BEST TIME TODAY!' : ` · TODAY'S BEST ${fmtTime(save.daily.bestTime)}`)
       : run.random ? 'RANDOM TOWER' + (run.newBestTime ? ' · NEW BEST TIME!' : ` · BEST ${fmtTime(save.randomBestTime)}`)
       : run.safe ? `SAFE MODE · ${run.slips} SLIP${run.slips === 1 ? '' : 'S'}` + (run.newBestTime ? ' · NEW BEST TIME!' : ` · BEST ${fmtTime(save.safeBestTime)}`) : (run.newBestTime ? 'NEW BEST TIME! · ' : `BEST ${fmtTime(save.bestTime)} · `) + `ATTEMPT ${save.attempts}`;
     startCine(now);
   }
 }
 
+// ---------------------------------------------------------------- points, splits, spans, unlocks
+const combo = $('combo');
+let shownMult = 1, splitRef = null, scoreAtStart = 0;
+function scoreLine() {
+  return `<b>${fmtNum(run.score)}</b> PTS · BEST COMBO ${run.bestCombo}` + (run.practice ? '' : run.score > scoreAtStart ? ' · <span class="new">NEW BEST SCORE!</span>' : ` · BEST ${fmtNum(scoreAtStart)}`);
+}
+/** Section time vs. your best run (its ghost), shown under the section banner. */
+function split(h, name, at) {
+  if (run.practice || run.t0 === null) return;
+  const t = at - run.t0;
+  let ref = null;
+  if (splitRef) { const e = splitRef.trace.find((p) => p[1] >= h); if (e && (h < TOP || splitRef.won)) ref = e[0]; }
+  const d = ref === null ? null : t - ref;
+  run.splits.push({ name, t, d });
+  $('splitV').innerHTML = `${fmtTime(t)}` + (d === null ? '' : ` <i class="${d <= 0 ? 'up' : 'down'}">${d <= 0 ? '−' : '+'}${(Math.abs(d) / 1000).toFixed(1)} s</i>`);
+  if (h < TOP) banner('splitV', 2600);
+}
+const SPAN_TEXT = { mirror: ['⇄ MIRRORED AHEAD', '← AND → SWAP', 'MIRROR OVER · NORMAL AGAIN'], dark: ['LIGHTS OUT AHEAD', 'HEADLAMP ONLY', 'LIGHTS BACK ON'] };
+function spanNotice() {
+  for (const sp of run.course.spans || []) {
+    const key = sp.from;
+    if (run.h >= sp.from - 5 && run.h < sp.from && !run.warned.has(key)) {
+      run.warned.add(key);
+      const [a, b] = SPAN_TEXT[sp.kind];
+      $('spanBanner').innerHTML = `${a}<small>${b}</small>`; $('spanBanner').className = 'banner ' + sp.kind;
+      banner('spanBanner', 2400); sfx.alarm(sp.kind === 'mirror' ? 'gust' : 'slip');
+    }
+    if (run.h === sp.to + 1 && !run.warned.has(-key)) {
+      run.warned.add(-key);
+      $('spanBanner').innerHTML = SPAN_TEXT[sp.kind][2]; $('spanBanner').className = 'banner';
+      banner('spanBanner', 1400);
+    }
+  }
+}
+function unlocks() {
+  const view = { ...save, reached: Math.max(save.reached, run.maxH), bestCombo: Math.max(save.bestCombo, run.bestCombo), bestScore: run.practice ? save.bestScore : Math.max(save.bestScore, run.score) };
+  const got = checkUnlocks(save, view);
+  if (!got.length) return;
+  storage.store(save);
+  const it = got[got.length - 1];
+  $('unlockBanner').innerHTML = `<i style="background:${it.color}"></i>UNLOCKED: ${it.name.toUpperCase()} ${it.kind}<small>MENU → LOCKER</small>`;
+  banner('unlockBanner', 2600);
+  sfx.record();
+}
+
+// ---------------------------------------------------------------- locker
+function fillLocker() {
+  for (const [list, el, key] of [[HELMETS, 'lkHelmets', 'helmet'], [GHOSTS, 'lkGhosts', 'ghostColor']]) {
+    const box = $(el); box.innerHTML = '';
+    for (const it of list) {
+      const open = isOpen(save, it), b = document.createElement('button');
+      b.className = 'swatch' + (save.settings[key] === it.id ? ' on' : '') + (open ? '' : ' locked');
+      b.innerHTML = `<i style="background:${it.color}"></i><span>${it.name}</span><small>${open ? (save.settings[key] === it.id ? 'WEARING' : '') : '🔒 ' + it.need}</small>`;
+      b.disabled = !open;
+      b.onclick = () => { save.settings[key] = it.id; storage.store(save); fillLocker(); };
+      box.appendChild(b);
+    }
+  }
+}
+
+// ---------------------------------------------------------------- daily share
+async function share() {
+  const d = save.daily, won = d.bestTime > 0;
+  const text = `MAST daily tower ${d.date}: ${won ? 'TOP in ' + fmtTime(d.bestTime) : d.best + ' m'} · ${fmtNum(d.score)} pts (${d.tries} ${d.tries === 1 ? 'try' : 'tries'})\nhttps://mauricestuder.github.io/mast/`;
+  try {
+    if (navigator.share) { await navigator.share({ text }); return; }
+    await navigator.clipboard.writeText(text);
+    $('unlockBanner').textContent = 'COPIED · PASTE IT TO YOUR FRIENDS'; banner('unlockBanner', 2000);
+  } catch { /* cancelled */ }
+}
+$('dShare').onclick = share; $('wShare').onclick = share;
+
 // ---------------------------------------------------------------- finishing cutscene
 const CINE_MS = 6800;
 function startCine(now) {
   cineAt = now;
-  $('cineSub').textContent = run.practice ? 'PRACTICE RUN' : run.random ? 'RANDOM TOWER' : run.safe ? 'SAFE MODE' : 'ATTEMPT ' + save.attempts;
+  $('cineSub').textContent = run.practice ? 'PRACTICE RUN' : run.daily ? 'DAILY TOWER' : run.random ? 'RANDOM TOWER' : run.safe ? 'SAFE MODE' : 'ATTEMPT ' + save.attempts;
   $('cine').classList.remove('hidden');
   void $('cine').offsetWidth;
   $('cine').classList.add('on');
@@ -494,7 +615,8 @@ function frame(t) {
 
   const adren = adrenaline();
   const gh = ghostAt(now);
-  renderer.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { record: recordAtStart, adren, shake: save.settings.shake, view: save.settings.view, ghost: gh });
+  renderer.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { record: recordAtStart, adren, shake: save.settings.shake, view: save.settings.view, ghost: gh,
+    helmet: helmetColor(save.settings.helmet), ghostColor: ghostColor(save.settings.ghostColor) });
   sfx.wind(run.h / TOP, run.mode === 'event' && run.ev.type === 'gust');
 
   if (screen === 'play' && adren > 0.15 && run.mode !== 'falling' && now > nextBeat) {
@@ -508,6 +630,17 @@ function frame(t) {
     setText('hpsV', String(speed(run, now)));
     setText('timeV', run.t0 === null ? '0.0' : ((run.mode === 'won' ? run.time : (run.mode === 'climb' || run.mode === 'event' || run.safe) ? now - run.t0 : (run.fall ? run.fall.t0 - run.t0 : 0)) / 1000).toFixed(1));
     setText('zoneV', ZONES[zoneAt(run.h)].name.toUpperCase());
+    setText('scoreV', fmtNum(run.score));
+    const m = multOf(run.combo), left = comboLeft(run, now);
+    if (m !== shownMult) { shownMult = m; $('comboX').textContent = '×' + m; if (m > 1) { combo.className = ''; void combo.offsetWidth; combo.className = 'pop'; } }
+    setText('comboN', run.combo > 1 ? run.combo + ' COMBO' : 'CLIMB FAST FOR A COMBO');
+    $('comboBar').style.width = (left * 100) + '%';
+    combo.classList.toggle('hot', m >= 3);
+    combo.classList.toggle('idle', run.combo < 2);
+    const sp = run.mode === 'climb' || run.mode === 'event' ? spanAt(run.course, run.h + 1) : null;
+    const mir = !!sp && sp.kind === 'mirror';
+    $('pads').classList.toggle('mirror', mir);
+    $('mirrorTag').classList.toggle('hidden', !mir || screen !== 'play');
     const pct = Math.min(1, shownH / TOP) * 100;
     $('barFill').style.width = pct + '%';
     setText('progPct', Math.floor(pct) + '%');

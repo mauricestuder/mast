@@ -237,14 +237,12 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
       if (!d) return;
       const side = d.X < 0 ? -1 : 1;
       h.g.position.set(d.X, d.Y, HZ);
-      h.g.rotation.z = d.rot || 0; // shaking loose, or tumbling down
       h.tube.material = d.kind === 'rust' ? h.mats.rust : d.kind === 'ice' ? h.mats.ice : h.mats.steel;
       h.tape.visible = d.next && d.kind === 'steel';
       h.mats.tape.emissiveIntensity = 0.35 + 0.45 * (0.5 + 0.5 * Math.sin(now / 110));
       // the bar is bolted to its pole at the outer end: a clamp block from the pole out to the bar
       h.arm.scale.set(0.2, 0.26, HZ - LZ + 0.1); h.arm.position.set(side * LADm - d.X, 0, -(HZ - LZ) / 2);
       h.posts.forEach((p) => (p.visible = false));
-      h.arm.visible = !d.loose; // a piece that fell off has no clamp left
       const br = !!d.broken;
       h.tube.visible = !br; h.collars.forEach((c) => (c.visible = !br));
       h.stump.visible = br;

@@ -192,7 +192,6 @@ export function createFirstPerson(front, dims) {
     }
     if (run.mode === 'down') target = -1.1;
     pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 18 : 5));
-    if (run.mode === 'climb' || run.mode === 'event') { const k = clamp(1 - (run.h - crumbleY - 1) / 6); roll += Math.sin(now / 23) * 0.012 * k; }
     pitch = pitchNow; sp = Math.sin(pitch); cp = Math.cos(pitch);
     cx0 = LW / 2;
     // put the ladder's vanishing point near the top of the screen (while climbing)
@@ -465,7 +464,7 @@ export function createFirstPerson(front, dims) {
   // The held bars are drawn here, right under the gloves, so the hands really close round them.
   function heldBar(run, now, i) {
     if (i < 1 || i > TOP) return null;
-    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, y = i + OFF + sag(i, now);
+    const c = run.course, sd = c.sides[i] === 'L' ? -1 : 1, y = i + OFF;
     if (!project(sd * HX, y, BZ)) return null;
     const ev = run.mode === 'event' && run.ev && run.ev.i === i ? run.ev.type : null;
     const kind = ev === 'rust' ? 'rust' : ev === 'slip' ? 'ice' : 'steel';
@@ -573,32 +572,34 @@ export function createFirstPerson(front, dims) {
     x.restore();
   }
 
-  // the bars tearing off below you: sparks flying up from under the screen, a hot glow, the mast shaking
-  let crumbleY = -99;
-  const near = (i) => clamp(1 - (i - crumbleY) / 2.5); // 1 = this bar is about to go
-  function sag(i, now) { const n = near(i); return n <= 0 ? 0 : Math.cos(now / 13 + i * 3) * 0.03 * n - n * n * 0.1; }
-  function crumbleFx(run, now) {
-    if (!(run.mode === 'climb' || run.mode === 'event')) return;
-    const k = clamp(1 - (run.h - crumbleY - 1) / 12);
-    if (k <= 0) return;
-    const hgt = LH * (0.12 + 0.3 * k);
-    const pulse = 0.75 + 0.25 * Math.sin(now / 90);
-    const g = x.createLinearGradient(0, LH - hgt, 0, LH);
-    g.addColorStop(0, 'rgba(255,90,20,0)'); g.addColorStop(1, `rgba(200,40,10,${(0.2 + 0.45 * k) * pulse})`);
-    x.fillStyle = g; x.fillRect(0, LH - hgt, LW, hgt);
-    x.save(); x.lineCap = 'round';
-    for (let i = 0; i < 12 + 40 * k; i++) {
-      const px = (i * 83.3 + Math.sin(i) * 40) % LW, life = (now / (700 - 250 * k) + i * 0.41) % 1;
-      const py = LH - life * hgt * 1.6, d = 6 + (i % 4) * 3;
-      x.globalAlpha = 1 - life; x.strokeStyle = i % 3 ? '#ffb040' : '#fff0b0'; x.lineWidth = 1.5 + (i % 2);
-      x.beginPath(); x.moveTo(px, py); x.lineTo(px + Math.sin(i * 7) * d, py - d * 2); x.stroke();
-    }
+  // the ghost of your best run: a see-through figure on the poles above you when it is ahead
+  function ghostFP(g) {
+    if (!g || g.alpha <= 0.01) return;
+    const y = g.h + OFF;
+    if (y < ey + 0.9 || y > ey + 45) return;
+    const Z = -0.22, P = (X, Y) => project(X, Y, Z);
+    const head = P(0, y - 0.32), sh = P(0, y - 0.55), hip = P(0, y - 1.15);
+    if (!head || !sh || !hip) return;
+    const s = f / head[2], k = g.hi % 2 ? 1 : -1;
+    const hands = [P(-LAD, y - (k > 0 ? 0 : 1)), P(LAD, y - (k > 0 ? 1 : 0))];
+    const feet = [P(-LAD, y - 1.9), P(LAD, y - 1.75)];
+    x.save();
+    const fade = g.alpha * clamp((y - ey - 0.9) / 3.5, 0.15); // right above you it fades, so it never blocks the view
+    x.globalAlpha = 0.42 * fade; x.strokeStyle = x.fillStyle = '#a8ecff'; x.shadowColor = '#7fdcff'; x.shadowBlur = 16;
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    const seg = (a, b, w) => { if (!a || !b) return; x.lineWidth = Math.max(2, w * s); x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); };
+    seg(sh, hip, 0.12);
+    for (const h of hands) seg(sh, h, 0.045);
+    for (const ft of feet) seg(hip, ft, 0.055);
+    x.beginPath(); x.arc(head[0], head[1], Math.max(3, 0.09 * s), 0, 7); x.fill();
+    x.globalAlpha = 0.85 * Math.max(fade, 0.5 * g.alpha); x.shadowBlur = 0; x.fillStyle = '#c8f4ff'; x.textAlign = 'center';
+    x.font = `700 ${Math.round(clamp(0.16 * s, 11, 22))}px "Barlow Condensed", sans-serif`;
+    x.fillText('BEST', head[0], head[1] - Math.max(8, 0.2 * s));
     x.restore();
   }
 
   /** a.gl: draw the mast in 3D (the side view's model); a.back is then the 2D layer behind it */
   function draw(run, now, st, a) {
-    crumbleY = a.crumble;
     setup(run, now, a, st);
     const f01 = clamp(a.dh / TOP);
     if (a.gl) {
@@ -613,10 +614,10 @@ export function createFirstPerson(front, dims) {
     recordRing(st.record);
     holds(run, now, a.flash);
     warnings(run, now, a.flash);
+    ghostFP(st.ghost);
     birds(run, now, a.flyby);
     particles(a.parts, a.cxSide, a.rung);
     x.restore();
-    crumbleFx(run, now);
     hands(run, now, a.grabT);
     fog(a.dh);
   }

@@ -297,10 +297,9 @@ export function createRenderer(canvas, hooks = {}) {
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4; // lightning shows what's ahead
     // k = 0 and -1 are the two holds in your hands
-    for (let k = look; k >= -BELOW; k--) {
+    for (let k = look; k >= -1; k--) {
       const i = run.h + k;
-      if (i > TOP || i < 1 || gone(run, i)) continue;
-      const [sx2, sy2, rot, heat] = strain(run, i, now);
+      if (i > TOP || i < 1) continue;
       const y = sy(i + OFF), side = c.sides[i] === 'L' ? -1 : 1, hx = cx + side * HOLDX;
       const live = k > 0 || (run.ev && run.ev.i === i); // a held hold only shows its trouble while it happens
       const rusty = live && c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
@@ -308,24 +307,10 @@ export function createRenderer(canvas, hooks = {}) {
       const next = k === 1 && run.mode === 'climb';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      if (heat > 0) { x.translate(sx2 * RUNG, -sy2 * RUNG); x.translate(cx, y); x.rotate(rot); x.translate(-cx, -y); }
       stub(x, { cx: cx - side * HOLDX, cy: y, w: BARW, h: 16, side: -side, i, now });
       poleClamp(x, { px: cx - side * LAD, cy: y, h: 16 });
       grip(x, { cx: hx, cy: y, w: BARW, h: 16, side, kind: rusty ? 'rust' : slick ? 'ice' : 'steel', next, now, i });
       poleClamp(x, { px: cx + side * LAD, cy: y, h: 16 });
-      if (heat > 0.4) { // glowing where it is tearing off the pole
-        x.save(); x.globalAlpha = (heat - 0.4) * (0.6 + 0.4 * Math.sin(now / 30));
-        x.fillStyle = '#ff7a20'; x.shadowColor = '#ff5a00'; x.shadowBlur = 16;
-        for (const sd of [-1, 1]) { x.beginPath(); x.arc(cx + sd * LAD, y, 7, 0, 7); x.fill(); }
-        x.restore();
-      }
-      x.restore();
-    }
-    for (const d of debris) {
-      const p = loose(d), px = cx + p.X * RUNG, py = sy(p.Y);
-      x.save(); x.globalAlpha = clamp(2 - d.t * 1.2); x.translate(px, py); x.rotate(p.rot);
-      if (d.broken) stub(x, { cx: 0, cy: 0, w: BARW, h: 16, side: d.side, i: d.i, now });
-      else grip(x, { cx: 0, cy: 0, w: BARW, h: 16, side: d.side, kind: 'steel', now, i: d.i });
       x.restore();
     }
   }
@@ -416,8 +401,10 @@ export function createRenderer(canvas, hooks = {}) {
       hipB: pB, kneeB: joint(pB[0], pB[1], fB[0], fB[1], kB), footB: fB }, z, { ladder: z === Z_LADDER, ...extra });
   }
 
-  function climber(run, now) {
-    const handsY = sy(dh + OFF);
+  // g: draw the ghost of your best run instead ({ h: eased height, grabT }); always plain 2D
+  function climber(run, now, g = null) {
+    const camH = g ? g.h : dh, gT = g ? g.grabT : grabT;
+    const handsY = sy(camH + OFF);
     let lean = 0, rot = 0, jit = 0;
     const ev = run.mode === 'event' ? run.ev : null;
     if (ev && ev.type === 'gust') lean = (ev.side === 'L' ? 1 : -1) * (26 + Math.sin(now / 60) * 8) * (1 - ev.got / ev.count * 0.7);
@@ -426,7 +413,7 @@ export function createRenderer(canvas, hooks = {}) {
     if (run.mode === 'falling') rot = run.safe ? Math.sin((now - run.fall.t0) / 45) * 0.12 : hanging(run, now) ? Math.sin((now - run.fall.t0) / 28) * 0.1 : (now - run.fall.t0 - run.fall.hang) / 230;
     const side = run.lastSide === 'L' ? -1 : 1;
 
-    const X0 = x; if (use3d) x = rig;
+    const X0 = x; if (use3d && !g) x = rig;
     x.save();
     x.translate(cx + lean + jit, handsY);
     if (run.mode === 'falling') { x.translate(0, 90); x.rotate(rot); x.translate(0, -90); }
@@ -440,8 +427,8 @@ export function createRenderer(canvas, hooks = {}) {
     const climbing = run.mode === 'climb' || run.mode === 'event';
     // same side as the hold before: a two-step move (see the hand targets below)
     const repeat = climbing && run.h >= 2 && run.course.sides[run.h] === run.course.sides[run.h - 1];
-    const p = climbing ? clamp((now - grabT) / (repeat ? 200 : 150)) : 1, e = 1 - (1 - p) * (1 - p);
-    const reachY = -(run.h - dh) * RUNG; // where the hold is right now (the camera is still catching up)
+    const p = climbing ? clamp((now - gT) / (repeat ? 200 : 150)) : 1, e = 1 - (1 - p) * (1 - p);
+    const reachY = -(run.h - camH) * RUNG; // where the hold is right now (the camera is still catching up)
     const breathe = p >= 1 && run.mode === 'climb' ? Math.sin(now / 420) * 2 : 0;
     // hand targets: hand over hand, one glove on the hold just grabbed and one on the hold below it.
     // Below the first hold the hands are on the ladder rails.
@@ -505,6 +492,32 @@ export function createRenderer(canvas, hooks = {}) {
       x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 3;
       for (const dx of [-80, 95, -60]) { x.beginPath(); x.moveTo(cx + dx, handsY - 20); x.lineTo(cx + dx, handsY + 30); x.stroke(); }
     }
+  }
+
+  // ---------- the ghost: your personal best as a see-through figure ----------
+  let gcan = null, gx = null;
+  function ghost(run, now, g) {
+    if (!g || g.alpha <= 0.01) return;
+    const y = sy(g.h + OFF);
+    if (y < -300 || y > LH + 400) return;
+    if (!gcan) { gcan = document.createElement('canvas'); gx = gcan.getContext('2d'); }
+    const W = x.canvas.width, H = x.canvas.height;
+    if (gcan.width !== W || gcan.height !== H) { gcan.width = W; gcan.height = H; }
+    gx.setTransform(1, 0, 0, 1, 0, 0); gx.clearRect(0, 0, W, H);
+    gx.setTransform(x.getTransform());
+    const X0 = x; x = gx;
+    climber({ mode: 'climb', ev: null, lastSide: g.side, h: g.hi, course: run.course }, now, g);
+    x = X0;
+    // one flat colour, so it reads as a shadow of you and not a second climber
+    gx.setTransform(1, 0, 0, 1, 0, 0);
+    gx.globalCompositeOperation = 'source-in'; gx.fillStyle = '#a8ecff'; gx.fillRect(0, 0, W, H);
+    gx.globalCompositeOperation = 'source-over';
+    x.save(); x.setTransform(1, 0, 0, 1, 0, 0);
+    x.globalAlpha = 0.45 * g.alpha; x.shadowColor = '#7fdcff'; x.shadowBlur = 18 * dpr; x.drawImage(gcan, 0, 0);
+    x.restore();
+    // label
+    x.save(); x.globalAlpha = 0.8 * g.alpha; x.fillStyle = '#c8f4ff'; x.font = '700 15px "Barlow Condensed", sans-serif'; x.textAlign = 'center';
+    x.fillText('BEST', cx, y - 40); x.restore();
   }
 
   // ---------- finishing cutscene ----------
@@ -572,41 +585,6 @@ export function createRenderer(canvas, hooks = {}) {
     const sunY = LH * (1.05 - 0.22 * k);
     drawSun(LW * 0.8, sunY, 90, k, 1 - k * 0.6, now);
   }
-
-  // ---------- the bars falling off below you ----------
-  // Every metre the crumble front passes, that metre's bar and stump snap off and tumble down.
-  let debris = [], lastFront = null, lastRun = null;
-  const BELOW = 12; // how far below your hands bars are still drawn
-  function crumbleTick(run, now, dt) {
-    if (!run.crumble) return;
-    const fr = Math.floor(run.crumble.y);
-    if (run !== lastRun || lastFront === null || fr < lastFront) { lastRun = run; lastFront = fr; debris = []; }
-    while (lastFront < fr) {
-      const i = ++lastFront;
-      if (i < 1 || i > TOP) continue;
-      const sd = run.course.sides[i] === 'L' ? -1 : 1, r = (k) => { const v = Math.sin(i * 12.9 + k * 78.2) * 43758.5; return v - Math.floor(v); };
-      debris.push({ i, side: sd, broken: false, t: 0, vx: sd * (0.6 + r(1) * 1.4), vr: sd * (5 + r(2) * 8) });
-      debris.push({ i, side: -sd, broken: true, t: 0, vx: -sd * (0.4 + r(3) * 1.2), vr: -sd * (4 + r(4) * 9) });
-      const k = clamp(1 - (run.h - i) / 16);
-      hooks.snap && hooks.snap(k);
-      burst(i + OFF, cx + sd * LAD, 5, '#ffb040', 3, 0.6);
-      burst(i + OFF, cx - sd * LAD, 4, '#ffb040', 3, 0.6);
-    }
-    debris = debris.filter((d) => (d.t += dt) < 2);
-    if (debris.length > 40) debris.splice(0, debris.length - 40);
-  }
-  // where a loose piece is now (metres, side-view units) and how far it has spun
-  const loose = (d) => ({ X: d.side * HOLDX / RUNG + d.vx * d.t, Y: d.i + OFF - 4.9 * d.t * d.t, rot: d.vr * d.t });
-  // bars close above the front shake, sag and glow; returns [dx, dy, rot, heat] in metres / radians
-  function strain(run, i, now) {
-    if (!run.crumble) return [0, 0, 0, 0];
-    const near = clamp(1 - (i - run.crumble.y) / 2.5);
-    if (near <= 0) return [0, 0, 0, 0];
-    const sd = run.course.sides[i] === 'L' ? -1 : 1;
-    return [Math.sin(now / 17 + i) * 0.035 * near, Math.cos(now / 13 + i * 3) * 0.03 * near - near * near * 0.12,
-      near * near * (sd * 0.18 + Math.sin(now / 40 + i) * 0.08), near];
-  }
-  const gone = (run, i) => run.crumble && i <= Math.floor(run.crumble.y);
 
   function bird(run, now) {
     const draw = (bx, by, dir, flap) => {
@@ -747,7 +725,6 @@ export function createRenderer(canvas, hooks = {}) {
     if (run.mode === 'falling' || run.mode === 'down' || prevMode === 'down') dh = target;
     else dh += (target - dh) * Math.min(1, dt * 24);
     prevMode = run.mode;
-    crumbleTick(run, now, dt);
     if (run.h !== lastH) { if (run.h > lastH) grabT = now; lastH = run.h; }
     if (run.mode === 'won') { if (wonAt === null) wonAt = now; } else wonAt = null;
     const T = wonAt === null ? 0 : (now - wonAt) / 1000;
@@ -781,7 +758,7 @@ export function createRenderer(canvas, hooks = {}) {
     if (first) {
       particles(dt, false);
       const gl = use3d ? (c) => g3.frameFP({ ...c, sky: f, now, flash }) : null;
-      fp.draw(run, now, st, { LW, LH, dt, crumble: run.crumble ? run.crumble.y : -99, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
+      fp.draw(run, now, st, { LW, LH, dt, dh, grabT, flash, sway, parts, flyby, cxSide: cx, rung: RUNG, gl, back, px: s * dpr });
       x.restore();
       weather(run, now, dt, f);
       vignette(st.adren, now);
@@ -802,6 +779,7 @@ export function createRenderer(canvas, hooks = {}) {
       lights3d(now, proj);
       recordLine(st.record);
       holdRings(run, now, proj);
+      if (wonAt === null) ghost(run, now, st.ghost);
       warnings(run, now);
     } else {
       nearGround();
@@ -809,6 +787,7 @@ export function createRenderer(canvas, hooks = {}) {
       recordLine(st.record);
       holds(run, now);
       warnings(run, now);
+      if (wonAt === null) ghost(run, now, st.ghost);
       if (wonAt !== null) finale(now); else climber(run, now);
     }
     bird(run, now);
@@ -828,19 +807,14 @@ export function createRenderer(canvas, hooks = {}) {
     const c = run.course;
     let look = ZONES[zoneAt(run.h)].look;
     if (flash > 0.3) look += 4;
-    for (let k = look; k >= -BELOW; k--) { // k = 0 and -1: the holds in your hands
+    for (let k = look; k >= -1; k--) { // k = 0 and -1: the holds in your hands
       const i = run.h + k;
-      if (i > TOP || i < 1 || gone(run, i)) continue;
-      const [dx, dy, rot] = strain(run, i, now);
+      if (i > TOP || i < 1) continue;
       const live = k > 0 || (run.ev && run.ev.i === i);
       const e = live && c.events[i] && !run.done.has(i) ? c.events[i].type : null;
       const X = (c.sides[i] === 'L' ? -1 : 1) * HOLDX / RUNG, alpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
-      out.push({ i, X: X + dx, Y: i + OFF + dy, rot, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && run.mode === 'climb', alpha });
-      out.push({ i, X: -X + dx, Y: i + OFF + dy, rot: -rot, kind: 'steel', broken: true, next: false, alpha }); // the other side: snapped off
-    }
-    for (const d of debris) {
-      const p = loose(d);
-      out.push({ i: d.i, X: p.X, Y: p.Y, rot: p.rot, kind: 'steel', broken: d.broken, loose: true, next: false, alpha: clamp(2 - d.t * 1.2) });
+      out.push({ i, X, Y: i + OFF, kind: e === 'rust' ? 'rust' : e === 'slip' ? 'ice' : 'steel', next: k === 1 && run.mode === 'climb', alpha });
+      out.push({ i, X: -X, Y: i + OFF, kind: 'steel', broken: true, next: false, alpha }); // the other side: snapped off
     }
     return out;
   }

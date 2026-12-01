@@ -37,41 +37,6 @@ function answer(run, now) {
   ok(run.mode === 'won', 'perfect climb did not reach the top');
 }
 
-// 1b. The bars falling off below you: standing still gets you caught, a steady climb stays ahead of it.
-{
-  const run = newRun(course);
-  press(run, course.sides[1], 0);
-  let t = 0, r = null;
-  while (!r && t < 60000) { t += 50; r = update(run, t); }
-  ok(r === 'fall' && run.cause === 'crumble', 'standing still should get caught by the crumble');
-  ok(t > 4000 && t < 15000, `the crumble took ${t} ms to catch a climber who stopped`);
-}
-{
-  const run = newRun(course);
-  let now = 0, guard = 0;
-  while (run.mode !== 'won' && guard++ < 5000) {
-    now += 250; // 4 holds a second
-    if (update(run, now) === 'fall') break;
-    const r = press(run, course.sides[run.h + 1], now);
-    if (r === 'event') now = answer(run, now);
-    if (run.mode === 'falling') break;
-  }
-  ok(run.mode === 'won', `a steady 4 holds/s climb was caught at ${run.h} (${run.cause})`);
-}
-{
-  const run = newRun(course);
-  let now = 0, guard = 0;
-  while (run.mode !== 'won' && guard++ < 5000) {
-    now += 700; // under 1.5 holds a second
-    if (update(run, now) === 'fall') break;
-    const r = press(run, course.sides[run.h + 1], now);
-    if (r === 'event') now = answer(run, now);
-    if (run.mode === 'falling') break;
-  }
-  ok(run.mode === 'falling' && run.cause === 'crumble', 'a very slow climb should get caught by the crumble');
-  console.log('slow climber caught at', run.h, 'm');
-}
-
 // 2. Wrong side = fall to 0.
 {
   const run = newRun(course);

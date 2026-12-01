@@ -21,7 +21,7 @@ let bannerTimers = {};
 let cineAt = 0; // finishing cutscene start (0 = none)
 
 const clock = () => performance.now() - pausedTotal;
-const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder(), snap: (k) => screen === 'play' && sfx.snap(k) });
+const renderer = createRenderer($('game'), { thunder: () => screen === 'play' && sfx.thunder() });
 
 // ---------------------------------------------------------------- screens
 const SCREENS = ['menu', 'howto', 'practice', 'settings', 'keys', 'layout', 'pause', 'dead', 'win'];
@@ -253,6 +253,8 @@ function start(from, kind) {
   const practice = kind === 'practice', safe = kind === 'safe', random = kind === 'random';
   run = newRun(random ? randomCourse() : course, from, practice, safe);
   run.random = random;
+  run.trace = [[0, from]];
+  ghostRun = practice ? null : save.ghosts[kind] || null;
   recordAtStart = practice ? 0 : bestOf(run);
   if (kind === 'climb') save.attempts++;
   if (random) save.randomTries++;
@@ -278,6 +280,15 @@ function finishRun() {
   if (run.random) save.randomBest = Math.max(save.randomBest, Math.min(TOP, run.maxH));
   else if (run.safe) save.safeBest = Math.max(save.safeBest, Math.min(TOP, run.maxH));
   else if (!run.practice) save.best = Math.max(save.best, Math.min(TOP, run.maxH));
+  // the ghost: keep this run if it beats the one stored (a win beats any height; faster wins beat slower)
+  if (!run.practice && run.t0 !== null && run.trace) {
+    const kind = kindOf(run), won = run.mode === 'won', g = save.ghosts[kind];
+    const score = (w, h, t) => (w ? 1e7 - t : h);
+    if (!g || score(won, run.maxH, run.time) > score(g.won, g.maxH, g.time)) {
+      const end = won ? run.time : run.fall ? run.fall.t0 - run.t0 : performance.now() - run.t0;
+      save.ghosts[kind] = { trace: run.trace, won, maxH: run.maxH, time: won ? run.time : 0, end: Math.round(end) };
+    }
+  }
   storage.store(save);
 }
 
@@ -312,7 +323,7 @@ const EV_TEXT = {
 };
 const ARROW = { L: '←', R: '→', U: '↑', D: '↓', B: 'DUCK', G: 'BRACE' };
 const CAUSE = {
-  wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD', crumble: 'YOUR BAR FELL OFF',
+  wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD',
 };
 
 let ticked = 0; // beats of the current gust already ticked
@@ -320,6 +331,8 @@ const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 function handle(r, now) {
   if (!r || r === 'ignore') return;
+  if (run.trace && run.t0 !== null && run.trace[run.trace.length - 1][1] !== run.h && run.mode !== 'falling' && run.mode !== 'down')
+    run.trace.push([Math.round((run.mode === 'won' ? run.t0 + run.time : now) - run.t0), run.h]);
   renderer.onResult(r, run);
   const lvl = run.h / TOP;
   if (r === 'grab' || r === 'event' || r === 'win') {
@@ -446,17 +459,28 @@ let last = performance.now();
 let shown = {};
 function setText(id, v) { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } }
 
-/** 0..1: how close the falling bars are below you. */
-function crumbleNear() {
-  if (screen !== 'play' || !(run.mode === 'climb' || run.mode === 'event') || run.t0 === null) return 0;
-  return clamp01(1 - (run.h - run.crumble.y - 1) / 14);
+// ---------------------------------------------------------------- ghost
+let ghostRun = null;
+/** Where the ghost of your best is now: { h (eased), hi (hold), grabT, side, alpha }, or null. */
+function ghostAt(now) {
+  const g = ghostRun;
+  if (!g || screen !== 'play' && screen !== 'pause') return null;
+  const T = run.t0 === null ? 0 : (run.mode === 'won' ? run.time : (screen === 'pause' ? pausedAt - pausedTotal : now) - run.t0);
+  const tr = g.trace;
+  let lo = 0, hi = tr.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (tr[m][0] <= T) lo = m; else hi = m - 1; }
+  const [t1, h1] = tr[lo], prev = lo > 0 ? tr[lo - 1][1] : h1;
+  const e = clamp01((T - t1) / 150); // a quick pull up to each new hold
+  let h = prev + (h1 - prev) * (1 - (1 - e) * (1 - e)), alpha = 1;
+  if (!g.won && T > g.end) { const k = clamp01((T - g.end) / 600); h -= k * k * 25; alpha = 1 - k; } // it fell here
+  if (g.won && T > g.end) alpha = 1 - clamp01((T - g.end) / 800);
+  return { h, hi: h1, grabT: now - (T - t1), side: run.course.sides[h1] || 'R', alpha, at: h1 };
 }
 
 function adrenaline() {
   if (screen !== 'play' || run.mode === 'down') return 0;
   let a = 0;
   if (!run.practice && recordAtStart > 25) a = Math.max(0, 1 - Math.max(0, recordAtStart - run.h) / 40);
-  a = Math.max(a, crumbleNear());
   return Math.max(a, Math.min(1, Math.max(0, (run.h - 430) / 170)));
 }
 
@@ -469,10 +493,9 @@ function frame(t) {
   if (cineAt && now - cineAt > CINE_MS) endCine();
 
   const adren = adrenaline();
-  renderer.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { record: recordAtStart, adren, shake: save.settings.shake, view: save.settings.view });
+  const gh = ghostAt(now);
+  renderer.draw(run, screen === 'pause' ? pausedAt - pausedTotal : now, screen === 'pause' ? 0 : dt, { record: recordAtStart, adren, shake: save.settings.shake, view: save.settings.view, ghost: gh });
   sfx.wind(run.h / TOP, run.mode === 'event' && run.ev.type === 'gust');
-  const sn = crumbleNear();
-  sfx.strain(screen === 'play' ? sn : 0);
 
   if (screen === 'play' && adren > 0.15 && run.mode !== 'falling' && now > nextBeat) {
     sfx.heartbeat(0.4 + adren * 0.6);
@@ -491,10 +514,11 @@ function frame(t) {
     const rec = run.practice ? 0 : recordAtStart;
     $('barRec').style.display = rec > 0 ? '' : 'none';
     $('barRec').style.left = (rec / TOP * 100) + '%';
-    $('barCrumble').style.width = (clamp01(run.crumble.y / TOP) * 100) + '%';
-    const warn = sn > 0.35 ? `BARS FALLING ${Math.max(0, Math.round(run.h - run.crumble.y - 1))} m BELOW` : '';
-    setText('crumbleWarn', warn);
-    $('crumbleWarn').classList.toggle('on', !!warn);
+    $('barGhost').style.display = gh && gh.alpha > 0 ? '' : 'none';
+    if (gh) $('barGhost').style.left = (clamp01(gh.h / TOP) * 100) + '%';
+    const d = gh && run.t0 !== null && gh.alpha > 0 ? run.h - gh.at : null;
+    setText('ghostV', d === null ? '' : d === 0 ? 'LEVEL WITH YOUR BEST' : `${d > 0 ? '+' : '−'}${Math.abs(d)} m ${d > 0 ? 'AHEAD OF' : 'BEHIND'} YOUR BEST`);
+    $('ghostV').className = 'ghost ' + (d > 0 ? 'up' : d < 0 ? 'down' : '');
     if (run.mode === 'event') $('pBar').style.width = Math.max(0, 100 - (now - run.ev.t0) / run.ev.window * 100) + '%';
     if (run.mode === 'event' && run.ev.type === 'gust') {
       // the ring closes in on the key and lands on the beat: press then

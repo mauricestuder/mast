@@ -191,7 +191,7 @@ export function createFirstPerson(front, dims) {
       else { const p = fallProgress(run, now); target = -0.9; roll = Math.sin((now - run.fall.t0) / 210) * (0.15 + 0.4 * p) + p * 0.5 * (run.lastSide === 'L' ? 1 : -1); }
     }
     if (run.mode === 'down') target = -1.1;
-    pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 9 : 5));
+    pitchNow += (target - pitchNow) * Math.min(1, a.dt * (run.mode === 'falling' ? 18 : 5));
     if (run.mode === 'climb' || run.mode === 'event') { const k = clamp(1 - (run.h - crumbleY - 1) / 6); roll += Math.sin(now / 23) * 0.012 * k; }
     pitch = pitchNow; sp = Math.sin(pitch); cp = Math.cos(pitch);
     cx0 = LW / 2;

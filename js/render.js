@@ -98,9 +98,9 @@ export function createRenderer(canvas, hooks = {}) {
     if (r === 'save' && run.lastEv && run.lastEv.type === 'bird') {
       flyby.push({ side: run.lastEv.side, t: 0, m: hm + 0.6 });
     }
-    if (r === 'fall') shake = Math.max(shake, 10);
+    if (r === 'fall') { shake = Math.max(shake, run.safe ? 10 : 24); if (!run.safe) { jolt = 1; burst(hm, cx, 30, '#ffd27a', 7, 2.5); } }
     if (r === 'caught') { shake = Math.max(shake, 9); burst(hm, cx, 18, '#ffd27a', 5, 0.8); }
-    if (r === 'down') { shake = 26; impact = 1; burst(run.fall.to + 0.2, cx, 40, '#c9925e', 9, 1.5); }
+    if (r === 'down') { shake = 40; impact = 1; crackAt = performance.now(); crackSeed = Math.random() * 1000; burst(run.fall.to + 0.2, cx, 40, '#c9925e', 9, 1.5); }
     if (r === 'record') burst(hm + 1, cx, 50, '#ffd84a', 10, 3);
     if (r === 'win') for (let i = 0; i < 6; i++) setTimeout(() => burst(TOP + OFF + 6 + Math.random() * 4, cx + (Math.random() - 0.5) * 500, 40, ['#ffd84a', '#7dffb0', '#ff6a8a', '#8ad8ff'][i % 4], 8, 3), i * 260);
   }
@@ -685,7 +685,23 @@ export function createRenderer(canvas, hooks = {}) {
   }
 
   // a real fall: red jolt when the grip goes, then speed lines and a closing tunnel, white flash on impact
-  let impact = 0;
+  let impact = 0, jolt = 0, crackAt = 0, crackSeed = 0;
+  // cracked-glass lines from where you hit, drawn over the "you fell" screen
+  function cracks(now) {
+    const k = clamp((now - crackAt) / 120);
+    const ox = LW * (0.4 + 0.2 * h01(crackSeed, 1)), oy = LH * (0.45 + 0.2 * h01(crackSeed, 2)), R = Math.hypot(LW, LH);
+    x.save(); x.lineJoin = 'round';
+    for (let j = 0; j < 14; j++) {
+      let a = (j / 14) * Math.PI * 2 + h01(crackSeed + j, 3) * 0.4, px = ox, py = oy;
+      const len = R * (0.25 + 0.5 * h01(crackSeed + j, 4)) * k;
+      x.beginPath(); x.moveTo(px, py);
+      for (let s = 0; s < 6; s++) { a += (h01(crackSeed + j * 7 + s, 5) - 0.5) * 0.6; px += Math.cos(a) * len / 6; py += Math.sin(a) * len / 6; x.lineTo(px, py); }
+      x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 4; x.stroke();
+      x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 1.5; x.stroke();
+    }
+    x.fillStyle = 'rgba(255,255,255,.5)'; x.beginPath(); x.arc(ox, oy, 10 * k, 0, 7); x.fill();
+    x.restore();
+  }
   const h01 = (i, k) => { const v = Math.sin(i * 91.7 + k * 47.3) * 43758.5453; return v - Math.floor(v); };
   function fallFx(run, now, dt) {
     if (run.mode === 'falling' && !run.safe) {
@@ -694,7 +710,7 @@ export function createRenderer(canvas, hooks = {}) {
         x.fillStyle = `rgba(255,30,10,${0.32 * (1 - t / run.fall.hang) + 0.08})`; x.fillRect(0, 0, LW, LH);
         shake = Math.max(shake, 7);
       } else {
-        const p = fallProgress(run, now), v = clamp(0.35 + p * 1.2);
+        const p = fallProgress(run, now), v = clamp(0.7 + p * 0.8);
         x.save(); x.lineCap = 'round';
         const n = Math.round(30 + 50 * v);
         for (let i = 0; i < n; i++) {
@@ -713,9 +729,14 @@ export function createRenderer(canvas, hooks = {}) {
         shake = Math.max(shake, 3 + 6 * v);
       }
     }
+    if (jolt > 0) { // the moment you miss: a red slam
+      x.fillStyle = `rgba(255,20,0,${jolt * 0.55})`; x.fillRect(0, 0, LW, LH);
+      jolt = Math.max(0, jolt - dt * 4);
+    }
+    if (run.mode === 'down' && !run.safe && crackAt) cracks(now);
     if (impact > 0) {
-      x.fillStyle = `rgba(255,245,235,${impact * 0.85})`; x.fillRect(0, 0, LW, LH);
-      impact = Math.max(0, impact - dt * 2.6);
+      x.fillStyle = `rgba(255,245,235,${impact * 0.95})`; x.fillRect(0, 0, LW, LH);
+      impact = Math.max(0, impact - dt * 3.2);
     }
   }
 

@@ -46,7 +46,7 @@ function startEvent(run, now) {
   return true;
 }
 
-export const HANG = 260;
+export const HANG = 0; // no pause: the drop starts the instant you miss
 
 function startFall(run, now, cause) {
   const to = run.safe ? Math.max(run.start, run.h - SAFE_DROP) : run.practice ? run.start : 0;
@@ -55,7 +55,7 @@ function startFall(run, now, cause) {
   if (run.safe) run.crumble.y = Math.min(run.crumble.y, to - CRUMBLE_GAP); // the slide gets you out ahead of it again
   // a real fall: a split second where the grip goes (hang), then an accelerating drop
   const hang = run.safe ? 0 : HANG;
-  run.fall = { from: run.h, to, t0: now, hang, dur: run.safe ? 420 : hang + 520 + (run.h - to) * 1.4 };
+  run.fall = { from: run.h, to, t0: now, hang, dur: run.safe ? 420 : hang + 360 + Math.sqrt(run.h - to) * 26 };
   run.ev = null;
   return 'fall';
 }

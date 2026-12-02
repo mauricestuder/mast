@@ -11,8 +11,8 @@ installed as an app (Share → Add to Home Screen on iPhone). It works offline o
 - Things go wrong even when you do everything right: **SLIP** → ↑, a **rusty rung breaks** → ↓,
   a **bird** → DUCK (E), a **gust** → BRACE (Q) on the beat, each time the ring closes in (mashing gets
   you blown off). Every encounter is signalled ahead.
-  A **swinging bar** → press its side as it swings in; **debris** from above → press the arrow away from it.
-- Some stretches go **dark** (only your headlamp) or **mirrored** (← and → swap; the screen and buttons turn purple).
+  **Debris** from above → press the arrow away from it.
+- Some stretches go **dark**: only your headlamp shows the next couple of bars.
 - **Points:** 10 × your multiplier per hold. Climbing fast builds a combo (every 10 adds ×1, up to ×10); a pause
   or a mistake ends it. Encounters and reaching the top give bonuses.
 - **Splits** at every section: your time and how far ahead or behind your best run you are.

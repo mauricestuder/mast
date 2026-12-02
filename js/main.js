@@ -1,4 +1,4 @@
-import { buildCourse, randomCourse, dailyCourse, TOP, ZONES, zoneAt, spanAt } from './course.js';
+import { buildCourse, randomCourse, dailyCourse, TOP, ZONES, zoneAt } from './course.js';
 import { HELMETS, GHOSTS, isOpen, checkUnlocks, helmetColor, ghostColor } from './unlocks.js';
 import { newRun, press, update, speed, beatAt, multOf, comboLeft } from './game.js';
 import { createRenderer } from './render.js';
@@ -352,13 +352,12 @@ const EV_TEXT = {
   rust: ['RUNG BREAKS!', 'GRAB THE ONE BELOW'],
   gust: ['GUST!', 'BRACE ON THE BEAT'],
   bird: ['BIRD!', 'DUCK'],
-  swing: ['SWINGING BAR!', 'GRAB IT AS IT SWINGS IN'],
   debris: ['DEBRIS!', 'SWING AWAY FROM IT'],
 };
 const ARROW = { L: '←', R: '→', U: '↑', D: '↓', B: 'DUCK', G: 'BRACE' };
 const CAUSE = {
   wrong: 'WRONG HOLD', slip: 'YOU SLIPPED', rust: 'THE RUNG BROKE', gust: 'BLOWN OFF', bird: 'HIT BY A BIRD',
-  swing: 'MISSED THE SWINGING BAR', debris: 'HIT BY DEBRIS',
+  debris: 'HIT BY DEBRIS',
 };
 
 let ticked = 0; // beats of the current gust already ticked
@@ -386,13 +385,12 @@ function handle(r, now) {
     if (!run.practice) unlocks();
   }
   if (r === 'win') split(TOP, 'The top', run.t0 + run.time);
-  if (r === 'save' && run.lastEv && run.lastEv.type === 'swing') sfx.grab(lvl);
   if (r === 'event') {
     const ev = run.ev, [t, s] = EV_TEXT[ev.type];
     sfx.alarm(ev.type);
     $('pT').textContent = t; $('pS').textContent = s; $('pK').textContent = coarse() ? ARROW[ev.need] : keyFor(ev.need);
     $('pK').parentElement.classList.toggle('word', $('pK').textContent.length > 2);
-    $('prompt').classList.toggle('beat', ev.type === 'gust' || ev.type === 'swing');
+    $('prompt').classList.toggle('beat', ev.type === 'gust');
     ticked = 0;
     $('pN').textContent = ev.count > 1 ? '×' + ev.count : '';
     $('pN').classList.toggle('hidden', ev.count <= 1);
@@ -484,7 +482,7 @@ function split(h, name, at) {
   $('splitV').innerHTML = `${fmtTime(t)}` + (d === null ? '' : ` <i class="${d <= 0 ? 'up' : 'down'}">${d <= 0 ? '−' : '+'}${(Math.abs(d) / 1000).toFixed(1)} s</i>`);
   if (h < TOP) banner('splitV', 2600);
 }
-const SPAN_TEXT = { mirror: ['⇄ MIRRORED AHEAD', '← AND → SWAP', 'MIRROR OVER · NORMAL AGAIN'], dark: ['LIGHTS OUT AHEAD', 'HEADLAMP ONLY', 'LIGHTS BACK ON'] };
+const SPAN_TEXT = { dark: ['LIGHTS OUT AHEAD', 'HEADLAMP ONLY', 'LIGHTS BACK ON'] };
 function spanNotice() {
   for (const sp of run.course.spans || []) {
     const key = sp.from;
@@ -492,7 +490,7 @@ function spanNotice() {
       run.warned.add(key);
       const [a, b] = SPAN_TEXT[sp.kind];
       $('spanBanner').innerHTML = `${a}<small>${b}</small>`; $('spanBanner').className = 'banner ' + sp.kind;
-      banner('spanBanner', 2400); sfx.alarm(sp.kind === 'mirror' ? 'gust' : 'slip');
+      banner('spanBanner', 2400); sfx.alarm('slip');
     }
     if (run.h === sp.to + 1 && !run.warned.has(-key)) {
       run.warned.add(-key);
@@ -637,10 +635,6 @@ function frame(t) {
     $('comboBar').style.width = (left * 100) + '%';
     combo.classList.toggle('hot', m >= 3);
     combo.classList.toggle('idle', run.combo < 2);
-    const sp = run.mode === 'climb' || run.mode === 'event' ? spanAt(run.course, run.h + 1) : null;
-    const mir = !!sp && sp.kind === 'mirror';
-    $('pads').classList.toggle('mirror', mir);
-    $('mirrorTag').classList.toggle('hidden', !mir || screen !== 'play');
     const pct = Math.min(1, shownH / TOP) * 100;
     $('barFill').style.width = pct + '%';
     setText('progPct', Math.floor(pct) + '%');

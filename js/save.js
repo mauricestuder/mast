@@ -1,5 +1,5 @@
 const KEY = 'mast-save-v1';
-const COURSE_V = 2; // bump when the fixed tower changes: its records and ghosts no longer fit
+const COURSE_V = 3; // bump when the fixed tower changes: its records and ghosts no longer fit
 
 const DEFAULTS = {
   best: 0, bestTime: 0, attempts: 0, safeBest: 0, safeBestTime: 0, safeWins: 0, randomBest: 0, randomBestTime: 0, randomWins: 0, randomTries: 0, falls: 0, holds: 0, reached: 0, wins: 0,

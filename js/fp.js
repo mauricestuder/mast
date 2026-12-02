@@ -3,7 +3,7 @@
 // World units are metres: X across the ladder, Y up (hold i sits at i + OFF), Z away from you.
 import { stubLook } from './grip.js';
 import { TOP, ZONES, zoneAt } from './course.js';
-import { hanging, fallProgress, swingOut } from './game.js';
+import { hanging, fallProgress } from './game.js';
 
 const OFF = 2;
 // Sizes come from the side view (in metres), squeezed across by K: the side view's climber is a
@@ -102,18 +102,8 @@ export function createFirstPerson(front, dims) {
   }
   const BH = dims.HL / 2 * K, BR = BH * 0.17, BZ = -0.2 * K; // bar half length, radius, depth in front of the pole
   // one whole bar on pole sd; returns where a glove closes round it
-  function bar(sd, y, kind, next, now, i, swing = null) {
-    let out = sd * (HX + BH), inn = sd * (HX - BH);
-    if (swing !== null) { // a swinging bar turns round its pole: from in reach to pointing outward
-      const dx = sd * (LAD - HX) * (1 - Math.cos(swing * Math.PI)) * 1.0 + sd * BH * 2 * swing;
-      out += dx; inn += dx;
-      const pp = project(sd * LAD, y, 0);
-      if (pp) {
-        const r = Math.max(8, (LAD - HX + BH) * f / pp[2]);
-        x.save(); x.strokeStyle = `rgba(255,216,74,${0.35 + 0.4 * (1 - swing)})`; x.lineWidth = 3; x.setLineDash([6, 6]);
-        x.beginPath(); x.ellipse(pp[0], pp[1], r, r * 0.25, 0, 0, 7); x.stroke(); x.restore();
-      }
-    }
+  function bar(sd, y, kind, next, now, i) {
+    const out = sd * (HX + BH), inn = sd * (HX - BH);
     mount(sd, y, out, BR, kind === 'rust');
     if (next) {
       const a = project(out, y, BZ), b = project(inn, y, BZ);
@@ -360,13 +350,12 @@ export function createFirstPerson(front, dims) {
       const y = i + OFF, side = c.sides[i] === 'L' ? -1 : 1, X = side * HX;
       const rusty = c.events[i] && c.events[i].type === 'rust' && !run.done.has(i);
       const slick = c.events[i] && c.events[i].type === 'slip' && !run.done.has(i);
-      const so = swingOut(run, i, now);
-      const next = k === 1 && (run.mode === 'climb' || so !== null);
+      const next = k === 1 && run.mode === 'climb';
       const kind = rusty ? 'rust' : slick ? 'ice' : 'steel';
       x.save();
       x.globalAlpha = k <= 1 ? 1 : clamp(1.05 - k * 0.13, 0.25);
       broken(-side, y, now, i); // the other pole: its bar has broken
-      bar(side, y, kind, next, now, i, so);
+      bar(side, y, kind, next, now, i);
       x.restore();
     }
   }
@@ -406,8 +395,6 @@ export function createFirstPerson(front, dims) {
       } else if (e.type === 'debris') {
         const p = project(sd * W * 0.8, y + 0.3, -0.05);
         if (p) { const u = clamp(f / p[2] * 0.014, 0.3, 2.5); chunk(p[0], p[1], u, Math.sin(now / 160 + i) * 0.35, true); }
-      } else if (e.type === 'swing') {
-        // the bar itself shows it, swinging
       } else if (k > look) {
         const p = project(0, y, -0.02);
         if (p) {

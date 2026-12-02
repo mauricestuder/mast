@@ -1,8 +1,7 @@
 // Rules of a run. No DOM here, so tools/verify.mjs can play it headless.
 // Keys: 'L', 'R', 'U' (catch), 'D' (grab lower), 'B' (duck: bird), 'G' (brace: wind, on the beat).
 
-import { eventWindow, gustPresses, gustBeat, gustWin, GUST_LEAD, SWING_LEAD, swingWin, keyFor } from './course.js';
-export { SWING_LEAD };
+import { eventWindow, gustPresses, gustBeat, gustWin, GUST_LEAD, keyFor } from './course.js';
 
 const GRACE = 90; // ms: a press of the wrong key right as an event starts is forgiven
 
@@ -19,7 +18,6 @@ export function newRun(course, start = 0, practice = false, safe = false) {
 }
 
 function need(type, side, run) {
-  if (type === 'swing') return keyFor(run.course, run.h + 1); // grab the swinging bar
   if (type === 'debris') return side === 'L' ? 'R' : 'L';     // swing away from where it falls
   if (type === 'slip') return 'U';
   if (type === 'rust') return 'D';
@@ -35,7 +33,7 @@ function startEvent(run, now) {
     i: run.h, type: e.type, side: e.side, need: need(e.type, e.side, run),
     count: e.type === 'gust' ? gustPresses(run.h) : 1, got: 0,
     t0: now, window: eventWindow(run.h, e.type),
-    beat: gustBeat(run.h), win: e.type === 'swing' ? swingWin(run.h) : gustWin(run.h), lead: e.type === 'swing' ? SWING_LEAD : GUST_LEAD,
+    beat: gustBeat(run.h), win: gustWin(run.h), lead: GUST_LEAD,
   };
   return true;
 }
@@ -114,9 +112,9 @@ export function press(run, key, now) {
       return startFall(run, now, ev.type);
     }
     // a press still meant for the hold you just took (fast climbing) isn't an answer yet
-    if ((ev.type === 'swing' || ev.type === 'debris') && now - ev.t0 < GRACE) return 'ignore';
-    // wind / swinging bar: only a press on the beat counts; mashing or grabbing early drops you
-    if ((ev.type === 'gust' || ev.type === 'swing') && Math.abs(now - beatAt(ev, ev.got)) > ev.win) return startFall(run, now, ev.type);
+    if (ev.type === 'debris' && now - ev.t0 < GRACE) return 'ignore';
+    // wind: only a press on the beat counts; mashing blows you off
+    if (ev.type === 'gust' && Math.abs(now - beatAt(ev, ev.got)) > ev.win) return startFall(run, now, ev.type);
     ev.got++;
     if (ev.got < ev.count) return 'progress';
     if (ev.type === 'slip') run.h = Math.max(run.start, run.h - 2);
@@ -127,7 +125,6 @@ export function press(run, key, now) {
     run.mode = 'climb';
     run.score += 50 * multOf(run.combo);
     run.lastHold = now; // time spent on an encounter doesn't break the combo
-    if (ev.type === 'swing') { const r = climbTo(run, now, key); return r === 'grab' ? 'save' : r; }
     return 'save';
   }
   return 'ignore';
@@ -139,7 +136,7 @@ export function beatAt(ev, k) { return ev.t0 + ev.lead + k * ev.beat; }
 /** Advance timers. Returns 'fall' when an event ran out, 'down' when a fall ends,
  *  'caught' when a safe-mode slide ends and the climb goes on. */
 export function update(run, now) {
-  if (run.mode === 'event' && (run.ev.type === 'gust' || run.ev.type === 'swing') && now > beatAt(run.ev, run.ev.got) + run.ev.win) return startFall(run, now, run.ev.type);
+  if (run.mode === 'event' && run.ev.type === 'gust' && now > beatAt(run.ev, run.ev.got) + run.ev.win) return startFall(run, now, run.ev.type);
   if (run.mode === 'event' && now - run.ev.t0 > run.ev.window) return startFall(run, now, run.ev.type);
   if (run.mode === 'falling' && now - run.fall.t0 >= run.fall.dur) {
     if (run.safe) {
@@ -179,12 +176,3 @@ export function hanging(run, now) {
   return run.mode === 'falling' && !!run.fall.hang && now - run.fall.t0 < run.fall.hang;
 }
 
-/** How far the swinging bar at hold i is swung out: 0 = in place (grab it), 1 = pointing outward.
- *  null if hold i doesn't swing. It keeps swinging until you have grabbed it. */
-export function swingOut(run, i, now) {
-  const e = run.course.events[i - 1];
-  if (!e || e.type !== 'swing' || run.done.has(i - 1) || run.h >= i) return null;
-  const P = 2 * SWING_LEAD;
-  const t0 = run.ev && run.ev.i === i - 1 ? beatAt(run.ev, 0) : 0;
-  return 0.5 - 0.5 * Math.cos(2 * Math.PI * (now - t0) / P);
-}

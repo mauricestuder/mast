@@ -131,7 +131,6 @@
       .mid[data-pad="B"], .mid[data-pad="G"] { bottom: calc(max(30px, env(safe-area-inset-bottom)) + 108px); }
       .mid[data-pad="B"] { left: 44px; } .mid[data-pad="G"] { right: 44px; }
       #cine .cine-t { top: 12vh; }
-      #mirrorTag { bottom: auto; top: 40%; font-size: 18px; }
       #combo span { font-size: 11px; } #combo.idle span { display: none; }
       #cine .cine-t b { font-size: 10vw; letter-spacing: 4px; white-space: nowrap; }
       #cine .cine-t small { font-size: 11px; letter-spacing: 4px; }
@@ -245,14 +244,10 @@
     #splitV i, .splits i { font-style: normal; } .up { color: var(--green); } .down { color: #ff8a7a; }
     #spanBanner { top: 27%; font-size: clamp(30px, 5vh, 44px); line-height: 1; }
     #spanBanner small { display: block; font-size: 17px; letter-spacing: 3px; margin-top: 4px; opacity: .9; }
-    #spanBanner.mirror { color: #d6a8ff; text-shadow: 0 0 20px #9b5cff; } #spanBanner.dark { color: #ffe9a8; text-shadow: 0 0 20px #000; }
+    #spanBanner.dark { color: #ffe9a8; text-shadow: 0 0 20px #000; }
     #unlockBanner { top: 70%; font-size: 26px; color: var(--gold); }
     #unlockBanner i { display: inline-block; width: 18px; height: 18px; border-radius: 50%; margin-right: 8px; vertical-align: -2px; border: 2px solid #fff; }
     #unlockBanner small { display: block; font-size: 13px; color: #fff; opacity: .7; letter-spacing: 2px; }
-    #mirrorTag { position: absolute; left: 50%; transform: translateX(-50%); bottom: 22%; font-size: 22px; letter-spacing: 2px; color: #fff; background: #7a3cff; padding: 4px 14px 2px; animation: mtag .6s steps(1) infinite; }
-    @keyframes mtag { 50% { background: #3a1680; } }
-    #pads.mirror .pad .ring { border-color: #b98cff; background: rgba(122,60,255,.45); }
-    #pads.mirror .pad .ring svg { transform: scaleX(-1); }
     .scoreline { margin-top: 8px; font-weight: 600; color: var(--dim); } .scoreline b { color: var(--gold); font-family: var(--head); font-size: 24px; } .scoreline .new { color: var(--gold); }
     .splits { margin-top: 10px; font-size: 14px; font-weight: 600; }
     .splits div { display: grid; grid-template-columns: 1fr auto 60px; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
@@ -302,7 +297,6 @@
     <div id="splitV" class="banner"></div>
     <div id="spanBanner" class="banner"></div>
     <div id="unlockBanner" class="banner"></div>
-    <div id="mirrorTag" class="hidden">⇄ ARROWS SWAPPED</div>
   </div>
 
   <div id="cine" class="hidden">
@@ -345,13 +339,11 @@
             <li><b>RUNG BREAKS!</b> — press <kbd>↓</kbd> to grab the one below. Rusty holds are brown.</li>
             <li><b>GUST!</b> — press <kbd>Q</kbd> / <b>BRACE</b> <i>on the beat</i>: each time the ring closes on the key (you hear a tick). Too early, too late or mashing = blown off.</li>
             <li><b>BIRD!</b> — press <kbd>E</kbd> / <b>DUCK</b> to duck under it.</li>
-            <li><b>SWINGING BAR!</b> — the next bar swings out and back. Press its side <i>as it swings in</i> (when the ring closes). Too early or too late = you fall.</li>
             <li><b>DEBRIS!</b> — something falls from above on one side: press the <i>other</i> arrow to swing away from it.</li>
           </ul>
         </li>
         <li><b>Every encounter shows up before you reach it:</b> blue dripping holds slip, brown holds break, wind swirls on the side mean a gust is coming from there, a bird sitting on the tower will fly at you from its side.</li>
         <li><b>Lights out:</b> in some stretches only your headlamp shines, so you only see the next couple of bars.</li>
-        <li><b>Mirrored:</b> in some stretches <kbd>←</kbd> and <kbd>→</kbd> swap: the bar on the left needs <kbd>→</kbd>. You get a warning first, and the screen and buttons turn purple while it lasts.</li>
         <li>The tower is the same every time (except in Random and the Daily tower). Learn it.</li>
         <li id="howKeys">Keyboard: <kbd>A</kbd>/<kbd>D</kbd> work too, <kbd>W</kbd>/<kbd>Space</kbd> = ↑, <kbd>S</kbd> = ↓, <kbd>R</kbd> restart, <kbd>Esc</kbd> pause.</li>
         <li><b>Camera:</b> press <kbd>V</kbd> or tap the camera button to switch between side view and first person (your hands on the ladder, looking up).</li>

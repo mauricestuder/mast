@@ -12,7 +12,7 @@ const ok = (cond, msg) => { if (!cond) { fails++; console.error('FAIL', msg); } 
 function answer(run, now) {
   while (run.mode === 'event') {
     const ev = run.ev;
-    const t = ev.type === 'gust' || ev.type === 'swing' ? beatAt(ev, ev.got) : now + 120;
+    const t = ev.type === 'gust' ? beatAt(ev, ev.got) : now + 120;
     ok(update(run, t) === null, `timer fired while answering ${ev.type} at ${run.h}`);
     const r = press(run, ev.need, t);
     ok(r !== 'fall', `answering ${ev.type} fell at ${run.h}`);
@@ -125,30 +125,14 @@ for (const type of ['bird', 'gust']) {
   }
 }
 
-// 8. New encounters: a swinging bar is grabbed on the beat (early = fall) and takes you up one;
-//    debris is dodged with the arrow away from it; mirror spans swap the arrows; daily towers are stable.
+// 8. New encounters: debris is dodged with the arrow away from it; dark stretches exist; daily towers are stable.
 {
-  const i = course.events.findIndex((e) => e && e.type === 'swing');
-  const s = () => { const r = newRun(course, i - 1, true); press(r, keyFor(course, i), 0); return r; };
-  const early = s();
-  ok(press(early, early.ev.need, beatAt(early.ev, 0) - early.ev.win - 30) === 'fall', 'grabbing a swinging bar early should drop you');
-  const good = s();
-  ok(press(good, good.ev.need, beatAt(good.ev, 0)) === 'save' && good.h === i + 1, 'grabbing a swinging bar on time should take you up');
-  const late = s();
-  ok(update(late, beatAt(late.ev, 0) + late.ev.win + 1) === 'fall', 'missing a swinging bar should drop you');
   const j = course.events.findIndex((e) => e && e.type === 'debris');
   const d = newRun(course, j - 1, true); press(d, keyFor(course, j), 0);
   ok(d.ev.need === (course.events[j].side === 'L' ? 'R' : 'L'), 'debris: dodge away from it');
   const d2 = newRun(course, j - 1, true); press(d2, keyFor(course, j), 0);
   ok(press(d2, course.events[j].side, 300) === 'fall', 'debris: moving toward it should hit you');
-  const m = course.spans.find((sp) => sp.kind === 'mirror');
-  ok(m && keyFor(course, m.from) !== course.sides[m.from], 'mirror span should swap the arrows');
-  const mr = newRun(course, m.from - 1, true);
-  ok(press(mr, course.sides[m.from], 0) === 'fall', 'in a mirror span the hold\'s own side is wrong');
-  for (const sp of course.spans) if (sp.kind === 'mirror') for (let k = sp.from - 2; k <= sp.to + 1; k++) {
-    const e = course.events[k];
-    ok(!e || (e.type !== 'swing' && e.type !== 'debris'), 'no left/right encounter in a mirror span');
-  }
+  ok(course.spans.length > 0 && course.spans.every((sp) => sp.kind === 'dark'), 'dark stretches only');
   ok(dailyCourse('2026-12-01').sides.join('') === dailyCourse('2026-12-01').sides.join('') && dailyCourse('2026-12-01').sides.join('') !== dailyCourse('2026-12-02').sides.join(''), 'daily tower: same each day, new every day');
   for (const sp of course.spans) ok(spanAt(course, sp.from) === sp, 'spanAt');
 }

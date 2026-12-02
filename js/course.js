@@ -5,11 +5,11 @@
 export const TOP = 600;
 
 export const ZONES = [
-  { from: 0,   name: 'The Base',  look: 6, sw: 0.78, gap: [26, 40], ev: { slip: 3, rust: 2, swing: 1 } },
-  { from: 120, name: 'Rust Belt', look: 5, sw: 0.62, gap: [16, 28], ev: { slip: 2, rust: 4, swing: 2, debris: 1 } },
-  { from: 260, name: 'Crosswind', look: 4, sw: 0.55, gap: [13, 22], ev: { slip: 2, rust: 2, gust: 5, swing: 1, debris: 2 } },
-  { from: 400, name: 'Vultures',  look: 4, sw: 0.5,  gap: [11, 19], ev: { slip: 2, rust: 2, gust: 2, bird: 5, swing: 1, debris: 2 } },
-  { from: 520, name: 'The Storm', look: 2, sw: 0.5,  gap: [8, 14],  ev: { slip: 3, rust: 2, gust: 3, bird: 3, swing: 2, debris: 2 } },
+  { from: 0,   name: 'The Base',  look: 6, sw: 0.78, gap: [26, 40], ev: { slip: 3, rust: 2 } },
+  { from: 120, name: 'Rust Belt', look: 5, sw: 0.62, gap: [16, 28], ev: { slip: 2, rust: 4, debris: 1 } },
+  { from: 260, name: 'Crosswind', look: 4, sw: 0.55, gap: [13, 22], ev: { slip: 2, rust: 2, gust: 5, debris: 2 } },
+  { from: 400, name: 'Vultures',  look: 4, sw: 0.5,  gap: [11, 19], ev: { slip: 2, rust: 2, gust: 2, bird: 5, debris: 2 } },
+  { from: 520, name: 'The Storm', look: 2, sw: 0.5,  gap: [8, 14],  ev: { slip: 3, rust: 2, gust: 3, bird: 3, debris: 2 } },
 ];
 
 export function zoneAt(h) {
@@ -40,7 +40,6 @@ export function eventWindow(i, type) {
   const base = 1150 - 520 * (i / TOP);
   if (type === 'gust') return GUST_LEAD + (gustPresses(i) - 1) * gustBeat(i) + gustWin(i);
   if (type === 'bird') return base * 1.25;
-  if (type === 'swing') return SWING_LEAD + swingWin(i);
   if (type === 'debris') return base * 1.1;
   return base;
 }
@@ -52,26 +51,17 @@ export const GUST_LEAD = 600;  // ms from the warning to the first beat
 export function gustBeat(i) { return Math.round(540 - 160 * (i / TOP)); }  // ms between beats
 export function gustWin(i) { return i < 120 ? 160 : 130; }                // ± ms around each beat
 
-// A swinging bar swings in once: grab it (its side) as it arrives, within ± swingWin ms.
-export const SWING_LEAD = 750;
-export function swingWin(i) { return i < 260 ? 170 : 140; }
+export const EVENT_TYPES = ['slip', 'rust', 'gust', 'bird', 'debris'];
+// Stretches where the lights go out (only your headlamp): one in the Rust Belt, the Vultures and the Storm.
+const SPAN_PLAN = [[], ['dark'], [], ['dark'], ['dark']];
 
-export const EVENT_TYPES = ['slip', 'rust', 'gust', 'bird', 'swing', 'debris'];
-// Sections where something changes for a while: 'dark' (only your headlamp), 'mirror' (← and → swap).
-// Each zone from the second on gets one; the last gets both.
-const SPAN_PLAN = [[], ['dark'], ['mirror'], [null], ['mirror', 'dark']];
-
-/** The span ('dark' | 'mirror') covering hold i, or null. */
+/** The dark stretch covering hold i, or null. */
 export function spanAt(course, i) {
   for (const s of course.spans || []) if (i >= s.from && i <= s.to) return s;
   return null;
 }
-export const mirrored = (course, i) => { const s = spanAt(course, i); return !!s && s.kind === 'mirror'; };
-/** The key that takes hold i (swapped inside a mirror span). */
-export function keyFor(course, i) {
-  const s = course.sides[i];
-  return mirrored(course, i) ? (s === 'L' ? 'R' : 'L') : s;
-}
+/** The key that takes hold i. */
+export const keyFor = (course, i) => course.sides[i];
 
 export function buildCourse(seed = 600) {
   const rnd = mulberry32(seed);
@@ -96,17 +86,13 @@ export function buildCourse(seed = 600) {
     const from = ZONES[z].from, to = z + 1 < ZONES.length ? ZONES[z + 1].from : TOP;
     const parts = kinds.length;
     kinds.forEach((k, n) => {
-      const kind = k || (rnd() < 0.5 ? 'dark' : 'mirror');
+      const kind = k;
       const lo = from + 12 + Math.floor((to - from - 24) * n / parts), hi = from + 12 + Math.floor((to - from - 24) * (n + 1) / parts);
       const len = 12 + Math.floor(rnd() * 8);
       const s0 = lo + Math.floor(rnd() * Math.max(1, hi - lo - len));
       spans.push({ kind, from: s0, to: s0 + len - 1 });
     });
   });
-  // no left/right-answered encounters while the arrows are swapped, and none on the hold right after a swing
-  for (const sp of spans) if (sp.kind === 'mirror') for (let k = sp.from - 2; k <= sp.to + 1; k++) {
-    if (events[k] && (events[k].type === 'swing' || events[k].type === 'debris')) events[k] = { type: 'slip', side: events[k].side };
-  }
   return { sides, events, spans, top: TOP };
 }
 

@@ -278,7 +278,7 @@
   </div>
 
   <div id="hud" class="hidden shadow">
-    <div id="alt"><small>ALTITUDE</small><b><span id="altV">0</span> m</b><small>/ 600 m</small>
+    <div id="alt"><small>ALTITUDE</small><b><span id="altV">0</span> m</b><small id="altTop">/ 600 m</small>
       <div class="rec" id="recV"></div><div class="ghost" id="ghostV"></div><div class="zone" id="zoneV"></div></div>
     <div id="stats">
       <div><small id="attL">ATTEMPT</small><b id="attV">1</b></div>
@@ -288,7 +288,7 @@
       <button id="viewBtn" aria-label="Switch camera" title="Switch camera (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/></svg></button>
       <button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="4" width="5" height="16"/><rect x="14" y="4" width="5" height="16"/></svg></button>
     </div>
-    <div id="prog"><small>0</small><div class="track" id="progTrack"><i id="barFill"></i><em id="barRec"></em><s id="barGhost"></s></div><small>600</small><span id="progPct">0%</span></div>
+    <div id="prog"><small>0</small><div class="track" id="progTrack"><i id="barFill"></i><em id="barRec"></em><s id="barGhost"></s></div><small id="progTop">600</small><span id="progPct">0%</span></div>
     <div id="prompt" class="hidden"><div class="t" id="pT"></div><div class="s" id="pS"></div><div class="k"><span id="pK"></span><sup id="pN"></sup><i id="pRing"></i></div><div class="barw"><i id="pBar"></i></div></div>
     <div id="recBanner" class="banner">NEW RECORD</div>
     <div id="zoneBanner" class="banner"><small id="zoneNum"></small><span id="zoneName"></span></div>
@@ -301,7 +301,7 @@
 
   <div id="cine" class="hidden">
     <i class="bar top"></i><i class="bar bot"></i>
-    <div class="cine-t"><small>600 M · THE TOP</small><b>YOU MADE IT</b><small id="cineSub"></small></div>
+    <div class="cine-t"><small id="cineTop">600 M · THE TOP</small><b>YOU MADE IT</b><small id="cineSub"></small></div>
     <div class="cine-skip">TAP TO SKIP</div>
   </div>
 
@@ -328,7 +328,7 @@
         <li><b>Race your best.</b> A see-through ghost replays your best run in that mode, hold for hold. Beat it and your new run becomes the ghost.</li>
         <li><b>Points:</b> every hold scores 10 × your multiplier. Climb fast (under about 0.4 s per hold) and your <b>combo</b> grows; every 10 adds ×1, up to ×10. Pause too long or make a mistake and it's gone. Encounters you get through score a bonus, and reaching the top gives more the faster you were.</li>
         <li><b>Splits:</b> at every new section you see your time and how far ahead (green) or behind (red) your best run you are.</li>
-        <li><b>Daily tower:</b> a new tower every day, the same for everyone. Beat your friends: share your result.</li>
+        <li><b>Daily tower:</b> a shorter tower (200–300 m), new every day and the same for everyone. Beat your friends: share your result.</li>
         <li><b>Locker:</b> unlock helmet and ghost colours by reaching heights, scoring, combos and more.</li>
         <li><b>Wrong side = you fall. All the way down.</b></li>
         <li><b>Safe mode:</b> a mistake only drops you 5 m and you keep climbing. It has its own record.</li>
@@ -431,7 +431,7 @@
   <section id="win" class="screen hidden">
     <div class="card">
       <h2>YOU MADE IT</h2>
-      <p class="sub">600 m. The whole tower.</p>
+      <p class="sub" id="wTop">600 m. The whole tower.</p>
       <div class="big" id="wTime">0.0 s</div>
       <div id="wInfo" style="font-weight:600"></div>
       <div class="scoreline" id="wScore"></div>

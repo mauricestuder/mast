@@ -134,6 +134,12 @@ for (const type of ['bird', 'gust']) {
   ok(press(d2, course.events[j].side, 300) === 'fall', 'debris: moving toward it should hit you');
   ok(course.spans.length > 0 && course.spans.every((sp) => sp.kind === 'dark'), 'dark stretches only');
   ok(dailyCourse('2026-12-01').sides.join('') === dailyCourse('2026-12-01').sides.join('') && dailyCourse('2026-12-01').sides.join('') !== dailyCourse('2026-12-02').sides.join(''), 'daily tower: same each day, new every day');
+  for (let d = 1; d <= 60; d++) {
+    const date = `2027-${String(1 + (d % 12)).padStart(2, '0')}-${String(1 + (d % 28)).padStart(2, '0')}`, c = dailyCourse(date);
+    ok(c.top >= 200 && c.top <= 300 && c.sides.length === c.top + 1, 'daily tower 200-300 m: ' + date);
+    ok(c.spans.every((s) => s.to < c.top) && c.events.every((e, i) => !e || i < c.top), 'daily tower: everything fits: ' + date);
+  }
+  ok(TOP === 600 && ZONES[1].from === 120, 'building a daily tower leaves the main tower alone');
   for (const sp of course.spans) ok(spanAt(course, sp.from) === sp, 'spanAt');
 }
 

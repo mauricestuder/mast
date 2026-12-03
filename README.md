@@ -16,7 +16,7 @@ installed as an app (Share → Add to Home Screen on iPhone). It works offline o
 - **Points:** 10 × your multiplier per hold. Climbing fast builds a combo (every 10 adds ×1, up to ×10); a pause
   or a mistake ends it. Encounters and reaching the top give bonuses.
 - **Splits** at every section: your time and how far ahead or behind your best run you are.
-- **Daily tower:** a new tower every day, the same for everyone, with a Share button for your result.
+- **Daily tower:** a shorter tower (200–300 m), new every day and the same for everyone, with a Share button for your result.
 - **Locker:** helmet and ghost colours to unlock. The ghost of your best run can be turned off in Settings.
 - The tower is the same every attempt, so it can be learned. Five sections:
   The Base, Rust Belt, Crosswind, Vultures, The Storm.

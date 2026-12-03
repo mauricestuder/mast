@@ -796,11 +796,13 @@ export function createRenderer(canvas, hooks = {}) {
   }
 
   // ---------- frame ----------
+  let g3Top = 0;
   function draw(run, now, dt, st) {
     lastNow = now;
     if (st.helmet) helmetCol = st.helmet;
     if (st.ghostColor) ghostCol = st.ghostColor;
     if (g3 && g3.setGear) g3.setGear(helmetCol);
+    if (g3 && g3Top !== TOP) { g3Top = TOP; g3.setTop(TOP); }
     if (window.innerWidth !== sizedW || window.innerHeight !== sizedH) resize(); // catches a missed resize event
     const target = run.mode === 'falling' ? fallHeight(run, now) : run.mode === 'down' ? run.fall.to : run.h;
     if (run.mode === 'falling' || run.mode === 'down' || prevMode === 'down') dh = target;

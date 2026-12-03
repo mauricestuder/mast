@@ -18,6 +18,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   } catch { return null; }
   renderer.setClearColor(0x000000, 0);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.localClippingEnabled = true;
 
   const HWm = HW / RUNG, LADm = LAD / RUNG, HXm = HOLDX / RUNG;
   const DZ = HWm * 1.6;        // depth of the mast (front face at z = 0)
@@ -82,6 +83,11 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x9a92a4, map: steelTex, metalness: 0.25, roughness: 0.6, fog: false });
   const ladderMat = new THREE.MeshStandardMaterial({ color: 0xb0a6b6, metalness: 0.3, roughness: 0.45, fog: false });
 
+  // A shorter tower (the daily one) is the same mast sunk into the ground: setTop lowers this
+  // group and everything below the sand is clipped away.
+  const mastG = new THREE.Group(); scene.add(mastG);
+  const clip = [new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)];
+  const sunk = (...objs) => { for (const o of objs) { mastG.add(o); o.traverse((c) => { for (const m of [].concat(c.material || [])) m.clippingPlanes = clip; }); } };
   const legs = [[-HWm, 0], [HWm, 0], [-HWm, -DZ], [HWm, -DZ]];
   const members = [];
   for (const [lx, lz] of legs) members.push(beam([lx, 0, lz], [lx, YT, lz], 0.34));
@@ -95,7 +101,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     }
   }
   const builtin = []; // the code-built mast; hidden once models/mast.glb has loaded
-  builtin.push(instanced(box, steel, members));
+  builtin.push(instanced(box, steel, members)); sunk(builtin[0]);
 
   // no ladder: two separate climbing poles on the front face, a bit proud of it, with nothing
   // between them. The bars stick inward from the poles. (Shown with the modelled mast too.)
@@ -103,24 +109,24 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   const poles = [beam([-LADm, 0, LZ], [-LADm, YT, LZ], 0.16, 0.22), beam([LADm, 0, LZ], [LADm, YT, LZ], 0.16, 0.22)];
   // standoffs tying the poles to the face every 4 m
   for (let m = 2; m < YT; m += 4) for (const sx of [-1, 1]) poles.push(beam([sx * LADm, m, 0], [sx * LADm, m, LZ], 0.1));
-  scene.add(instanced(cyl, ladderMat, poles.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5)))));
+  sunk(instanced(cyl, ladderMat, poles.map((mm) => mm.multiply(new THREE.Matrix4().makeScale(0.5, 1, 0.5)))));
 
   // aviation lights every 50 m on all four legs
   const lampOn = new THREE.Color(0xff3a30), lampOff = new THREE.Color(0x3a0808);
   const lampMat = new THREE.MeshStandardMaterial({ color: 0x400808, emissive: lampOn, emissiveIntensity: 2, fog: false });
   const lamps = [];
   for (let m = 50; m <= TOP; m += 50) for (const [lx, lz] of legs) lamps.push(new THREE.Matrix4().compose(new THREE.Vector3(lx, m + OFF, lz + (lz === 0 ? 0.25 : -0.25)), new THREE.Quaternion(), new THREE.Vector3(0.22, 0.22, 0.22)));
-  builtin.push(instanced(ball, lampMat, lamps));
+  builtin.push(instanced(ball, lampMat, lamps)); sunk(builtin.at(-1));
 
   // guy wires out to the sides
   const wirePts = [];
   for (const m of [90, 230, 380, 530]) for (const [lx, lz] of legs) wirePts.push(lx, m, lz, Math.sign(lx) * (HWm + m * 0.8), 0, lz);
   const wireGeo = new THREE.BufferGeometry(); wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePts, 3));
-  scene.add(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x2a1f2e, transparent: true, opacity: 0.55, fog: false })));
+  sunk(new THREE.LineSegments(wireGeo, new THREE.LineBasicMaterial({ color: 0x2a1f2e, transparent: true, opacity: 0.55, fog: false })));
 
   // the top: platform with railing, antenna and beacon
   const platMat = new THREE.MeshStandardMaterial({ color: 0x8a8292, metalness: 0.25, roughness: 0.6, fog: false });
-  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); scene.add(plat); builtin.push(plat);
+  const plat = new THREE.Mesh(box, platMat); plat.scale.set(HWm * 2 + 2.2, 0.35, DZ + 2.2); plat.position.set(0, YT - 0.2, ZC); builtin.push(plat); sunk(plat);
   const rail = [];
   const px = HWm + 1.1, pz0 = ZC - DZ / 2 - 1.1, pz1 = ZC + DZ / 2 + 1.1;
   for (let t = -px; t <= px + 0.01; t += 0.66) { rail.push(beam([t, YT, pz1], [t, YT + 1, pz1], 0.07)); rail.push(beam([t, YT, pz0], [t, YT + 1, pz0], 0.07)); }
@@ -129,8 +135,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   for (const sx of [-1, 1]) rail.push(beam([sx * px, YT + 1, pz0], [sx * px, YT + 1, pz1], 0.08));
   rail.push(beam([0, YT, ZC], [0, YT + 8.4, ZC], 0.3));
   for (let k = 0; k < 4; k++) { const yy = YT + 1.8 + k * 1.55, hw = 0.9 - k * 0.13; rail.push(beam([-hw, yy, ZC], [hw, yy, ZC], 0.09), beam([0, yy, ZC - hw], [0, yy, ZC + hw], 0.09)); }
-  builtin.push(instanced(box, platMat, rail));
-  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); scene.add(beacon); builtin.push(beacon);
+  builtin.push(instanced(box, platMat, rail)); sunk(builtin.at(-1));
+  const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); builtin.push(beacon); sunk(beacon);
 
   // ---------- ground ----------
   const sandTex = canvasTex(256, 256, (g, w, h) => {
@@ -168,7 +174,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     for (const mat of Object.values(m)) mat.fog = false; // like the code-built mast: never fades into the haze
     model.traverse((o) => { if (o.isMesh && o.material === m.Mast_Lamp) o.material = lampMat; }); // keep the blinking
     const lad = model.getObjectByName('Mast_Ladder'); if (lad) lad.visible = false; // the poles replace it
-    scene.add(model);
+    sunk(model);
     for (const o of builtin) o.visible = false;
   }).catch((err) => console.warn('mast.glb not loaded, using the built-in mast:', err));
 
@@ -534,5 +540,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     for (const i of gear.idx) col.setXYZ(i, t.r, t.g, t.b);
     col.needsUpdate = true; gearCol = c;
   }
-  return { setGear, frame, frameFP, resize, project, legs, YT, ZC, DZ };
+  const api = { setGear, setTop, frame, frameFP, resize, project, legs, YT, ZC, DZ };
+  /** Height of the tower now being climbed (the full mast is TOP). */
+  function setTop(top) { mastG.position.y = top - TOP; api.YT = YT + top - TOP; }
+  return api;
 }

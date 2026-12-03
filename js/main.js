@@ -1,4 +1,4 @@
-import { buildCourse, randomCourse, dailyCourse, TOP, ZONES, zoneAt } from './course.js';
+import { buildCourse, randomCourse, dailyCourse, setTower, TOP, TOP_FULL, ZONES, zoneAt } from './course.js';
 import { HELMETS, GHOSTS, isOpen, checkUnlocks, helmetColor, ghostColor } from './unlocks.js';
 import { newRun, press, update, speed, beatAt, multOf, comboLeft } from './game.js';
 import { createRenderer } from './render.js';
@@ -184,7 +184,7 @@ const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(
 /** A new day: today's daily tower starts with a clean slate. */
 function refreshDaily() {
   const t = today();
-  if (save.daily.date !== t) { save.daily = { date: t, best: 0, bestTime: 0, score: 0, tries: 0 }; delete save.ghosts.daily; }
+  if (save.daily.date !== t || save.daily.top !== dailyCourse(t).top) { save.daily = { date: t, top: dailyCourse(t).top, best: 0, bestTime: 0, score: 0, tries: 0 }; delete save.ghosts.daily; }
 }
 
 function fillMenu() {
@@ -195,9 +195,9 @@ function fillMenu() {
   $('mAtt').textContent = save.attempts;
   $('mScore').textContent = fmtNum(save.bestScore);
   refreshDaily();
-  $('mDaily').textContent = save.daily.tries ? `Today: ${save.daily.best} m · ${fmtNum(save.daily.score)} pts` : 'Same tower for everyone today';
+  $('mDaily').textContent = save.daily.tries ? `Today: ${save.daily.best} / ${save.daily.top} m · ${fmtNum(save.daily.score)} pts` : `Today: ${save.daily.top} m, same for everyone`;
   $('mNote').classList.toggle('hidden', !save.towerReset);
-  run = newRun(course); // idle climber at the bottom behind the menu
+  useTower(course); run = newRun(course); // idle climber at the bottom behind the menu
 }
 
 function fillPractice() {
@@ -269,7 +269,9 @@ function start(from, kind) {
   finishRun();
   const practice = kind === 'practice', safe = kind === 'safe', random = kind === 'random', daily = kind === 'daily';
   if (daily) refreshDaily();
-  run = newRun(random ? randomCourse() : daily ? dailyCourse(save.daily.date) : course, from, practice, safe);
+  const c = random ? randomCourse() : daily ? dailyCourse(save.daily.date) : course;
+  useTower(c);
+  run = newRun(c, from, practice, safe);
   run.random = random; run.daily = daily;
   run.trace = [[0, from]];
   run.splits = []; run.warned = new Set();
@@ -658,12 +660,18 @@ function frame(t) {
   }
 }
 
-// section marks on the progress bar
-for (const z of ZONES.slice(1)) {
-  const b = document.createElement('b');
-  b.style.left = (z.from / TOP * 100) + '%';
-  $('progTrack').appendChild(b);
+/** Switch to a tower's height (the daily one is 200-300 m) and redo the section marks on the progress bar. */
+function useTower(c) {
+  setTower(c.top || TOP_FULL);
+  $('progTop').textContent = TOP; $('altTop').textContent = '/ ' + TOP + ' m'; $('cineTop').textContent = TOP + ' M · THE TOP'; $('wTop').textContent = TOP + ' m. The whole tower.';
+  for (const b of [...$('progTrack').querySelectorAll('b')]) b.remove();
+  for (const z of ZONES.slice(1)) {
+    const b = document.createElement('b');
+    b.style.left = (z.from / TOP * 100) + '%';
+    $('progTrack').appendChild(b);
+  }
 }
+useTower(course);
 
 show('menu');
 requestAnimationFrame(frame);

@@ -251,6 +251,7 @@ export function createFirstPerson(front, dims) {
     for (let m = Math.floor(lo / 4) * 4; m <= hi; m += 4) {
       if (m >= TOP + OFF) continue;
       x.globalAlpha = fade(m);
+      line([-W, m, D], [W, m, D], 0.08);
       line([-W, m, D], [W, m + 4, D], 0.06); line([W, m, D], [-W, m + 4, D], 0.06);
       for (const sd of [-1, 1]) {
         line([sd * W, m, 0], [sd * W, m, D], 0.08);

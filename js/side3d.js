@@ -95,7 +95,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     const a = m, b = Math.min(m + 4, YT);
     // four faces: [x0,z0] -> [x1,z1]
     for (const [p, q] of [[legs[0], legs[1]], [legs[2], legs[3]], [legs[0], legs[2]], [legs[1], legs[3]]]) {
-      if (p[1] !== q[1]) members.push(beam([p[0], a, p[1]], [q[0], a, q[1]], 0.2)); // none across the front or back
+      if (p !== legs[0] || q !== legs[1]) members.push(beam([p[0], a, p[1]], [q[0], a, q[1]], 0.2)); // none across the front (the climbing side)
       members.push(beam([p[0], a, p[1]], [q[0], b, q[1]], 0.14));
       members.push(beam([q[0], a, q[1]], [p[0], b, p[1]], 0.14));
     }
@@ -138,7 +138,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   builtin.push(instanced(box, platMat, rail)); sunk(builtin.at(-1));
   const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); builtin.push(beacon); sunk(beacon);
 
-  /** Removes the long faces of horizontal beams running across the mast (left to right), front and back. */
+  /** Removes the long faces of horizontal beams running across the front face (z near 0), the side you climb. */
   function dropFrontHorizontals(geo) {
     const P = geo.attributes.position.array, I = geo.index.array, keep = [];
     for (let t = 0; t < I.length; t += 3) {
@@ -148,7 +148,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
         z0 = Math.min(z0, P[v + 2]); z1 = Math.max(z1, P[v + 2]);
         x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Yv); y1 = Math.max(y1, Yv);
       }
-      if (!(x1 - x0 > 3 && y1 - y0 < 0.25 && z1 - z0 < 0.3)) keep.push(I[t], I[t + 1], I[t + 2]);
+      if (!(x1 - x0 > 3 && y1 - y0 < 0.25 && z0 > -0.15)) keep.push(I[t], I[t + 1], I[t + 2]);
     }
     geo.setIndex(keep);
   }
@@ -189,7 +189,7 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     for (const mat of Object.values(m)) mat.fog = false; // like the code-built mast: never fades into the haze
     model.traverse((o) => { if (o.isMesh && o.material === m.Mast_Lamp) o.material = lampMat; }); // keep the blinking
     const lad = model.getObjectByName('Mast_Ladder'); if (lad) lad.visible = false; // the poles replace it
-    // drop the horizontal cross members on the front and back faces: they looked like bars you could grab
+    // drop the horizontal cross members on the front (climbing) face: they looked like bars you could grab
     model.getObjectByName('Mast_Lattice')?.traverse((o) => { if (o.isMesh) dropFrontHorizontals(o.geometry); });
     sunk(model);
     for (const o of builtin) o.visible = false;

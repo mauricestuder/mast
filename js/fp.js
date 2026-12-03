@@ -261,6 +261,8 @@ export function createFirstPerson(front, dims) {
     x.globalAlpha = 1;
     x.strokeStyle = '#241c2a';
     for (const sd of [-1, 1]) { line([sd * W, lo, D], [sd * W, hi, D], 0.16); line([sd * W, lo, 0], [sd * W, hi, 0], 0.18); }
+    // front horizontals: from each leg in to the pole only, nothing between the poles
+    for (let m = Math.ceil(lo / 4) * 4; m <= hi && m < TOP + OFF; m += 4) for (const sd of [-1, 1]) line([sd * W, m, 0], [sd * LAD, m, 0], 0.1);
     // rust streaks (decoration, fixed per metre)
     x.fillStyle = 'rgba(150,65,25,.45)';
     for (let m = lo; m <= hi; m++) if ((m * 7919) % 23 === 0) { const sd = m % 2 ? 1 : -1; quad([[sd * W - 0.09, m, -0.01], [sd * W + 0.09, m, -0.01], [sd * W + 0.09, m - 0.55, -0.01], [sd * W - 0.09, m - 0.55, -0.01]]); }

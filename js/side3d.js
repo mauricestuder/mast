@@ -95,7 +95,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     const a = m, b = Math.min(m + 4, YT);
     // four faces: [x0,z0] -> [x1,z1]
     for (const [p, q] of [[legs[0], legs[1]], [legs[2], legs[3]], [legs[0], legs[2]], [legs[1], legs[3]]]) {
-      if (p !== legs[0] || q !== legs[1]) members.push(beam([p[0], a, p[1]], [q[0], a, q[1]], 0.2)); // none across the front (the climbing side)
+      if (p !== legs[0] || q !== legs[1]) members.push(beam([p[0], a, p[1]], [q[0], a, q[1]], 0.2));
+      else for (const sx of [-1, 1]) members.push(beam([sx * HWm, a, 0], [sx * LADm, a, 0], 0.2)); // front: leg to pole only, nothing between the poles
       members.push(beam([p[0], a, p[1]], [q[0], b, q[1]], 0.14));
       members.push(beam([q[0], a, q[1]], [p[0], b, p[1]], 0.14));
     }
@@ -138,9 +139,10 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
   builtin.push(instanced(box, platMat, rail)); sunk(builtin.at(-1));
   const beacon = new THREE.Mesh(ball, lampMat); beacon.scale.setScalar(0.3); beacon.position.set(0, YT + 8.6, ZC); builtin.push(beacon); sunk(beacon);
 
-  /** Removes the long faces of horizontal beams running across the front face (z near 0), the side you climb. */
-  function dropFrontHorizontals(geo) {
-    const P = geo.attributes.position.array, I = geo.index.array, keep = [];
+  /** Cuts the middle out of the horizontal beams across the front face (z near 0), the side you climb:
+   *  they still run from each leg in to the pole, but nothing spans the gap between the poles. */
+  function cutFrontHorizontals(geo) {
+    const P = geo.attributes.position.array, I = geo.index.array, keep = [], cut = [];
     for (let t = 0; t < I.length; t += 3) {
       let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
       for (let k = 0; k < 3; k++) {
@@ -148,8 +150,24 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
         z0 = Math.min(z0, P[v + 2]); z1 = Math.max(z1, P[v + 2]);
         x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Yv); y1 = Math.max(y1, Yv);
       }
-      if (!(x1 - x0 > 3 && y1 - y0 < 0.25 && z0 > -0.15)) keep.push(I[t], I[t + 1], I[t + 2]);
+      (x1 - x0 > 3 && y1 - y0 < 0.25 && z0 > -0.15 ? cut : keep).push(I[t], I[t + 1], I[t + 2]);
     }
+    // each cut beam becomes two copies with x clamped: leg ... -LADm and LADm ... leg
+    const names = Object.keys(geo.attributes), src = names.map((n) => geo.attributes[n]);
+    const out = src.map((a) => Array.from(a.array));
+    for (const sx of [-1, 1]) {
+      const map = new Map();
+      for (const v of cut) {
+        if (!map.has(v)) {
+          map.set(v, out[0].length / 3);
+          src.forEach((a, k) => { for (let c = 0; c < a.itemSize; c++) out[k].push(a.array[v * a.itemSize + c]); });
+          const xi = out[names.indexOf('position')].length - 3, arr = out[names.indexOf('position')];
+          arr[xi] = sx < 0 ? Math.min(arr[xi], -LADm) : Math.max(arr[xi], LADm);
+        }
+        keep.push(map.get(v));
+      }
+    }
+    src.forEach((a, k) => geo.setAttribute(names[k], new THREE.BufferAttribute(new a.array.constructor(out[k]), a.itemSize, a.normalized)));
     geo.setIndex(keep);
   }
 
@@ -189,8 +207,8 @@ export function createSide3D(canvas, { RUNG, OFF, TOP, HW, LAD, HOLDX }) {
     for (const mat of Object.values(m)) mat.fog = false; // like the code-built mast: never fades into the haze
     model.traverse((o) => { if (o.isMesh && o.material === m.Mast_Lamp) o.material = lampMat; }); // keep the blinking
     const lad = model.getObjectByName('Mast_Ladder'); if (lad) lad.visible = false; // the poles replace it
-    // drop the horizontal cross members on the front (climbing) face: they looked like bars you could grab
-    model.getObjectByName('Mast_Lattice')?.traverse((o) => { if (o.isMesh) dropFrontHorizontals(o.geometry); });
+    // the front (climbing) face's horizontals stop at the poles: between them they looked like bars you could grab
+    model.getObjectByName('Mast_Lattice')?.traverse((o) => { if (o.isMesh) cutFrontHorizontals(o.geometry); });
     sunk(model);
     for (const o of builtin) o.visible = false;
   }).catch((err) => console.warn('mast.glb not loaded, using the built-in mast:', err));

@@ -244,12 +244,11 @@ export function createRenderer(canvas, hooks = {}) {
     if (mHi >= mLo) {
       const top = sy(mHi), bot = Math.min(LH + 20 + ext, sy(mLo));
       x.lineCap = 'butt';
-      // bracing every 4 m
+      // X bracing every 4 m (no horizontal cross members: they looked like bars you could grab)
       x.strokeStyle = brace;
       for (let m = Math.floor(mLo / 4) * 4; m <= mHi; m += 4) {
         if (m < 0 || m >= TOP + OFF) continue;
         const a = sy(m), b = sy(m + 4);
-        x.lineWidth = 8; x.beginPath(); x.moveTo(cx - HW, a); x.lineTo(cx + HW, a); x.stroke();
         x.lineWidth = 6; x.beginPath(); x.moveTo(cx - HW, a); x.lineTo(cx + HW, b); x.moveTo(cx + HW, a); x.lineTo(cx - HW, b); x.stroke();
       }
       x.strokeStyle = steel; x.lineWidth = 14;
